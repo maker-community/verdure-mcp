@@ -55,7 +55,7 @@
 - Bearer Token 身份验证
 
 ### 🎨 **AI 驱动的工具**
-- **图像生成**：Azure OpenAI DALL-E 集成，支持自定义参数
+- **图像生成**：阿里云百炼（通义万相）文生图，可切换回 Azure OpenAI DALL-E，支持自定义参数
 - **邮件通知**：通过 SMTP 发送生成的内容
 - **音乐/音频播放**：触发连接设备的音频播放
 - **调试工具**：请求检查和头部分析
@@ -97,7 +97,8 @@
 
 - **.NET 10.0 SDK** 或更高版本
 - **PostgreSQL** 数据库
-- **Azure OpenAI** 资源和 DALL-E 部署（可选，用于图像生成）
+- **阿里云百炼（DashScope）API Key**（默认用于图像生成）
+- **Azure OpenAI** 资源和 DALL-E 部署（可选，`ImageGeneration:Provider=Azure` 时使用）
 - **Keycloak** 服务器（可选，用于生产环境身份验证）
 
 ### 安装步骤
@@ -118,9 +119,11 @@
    更新 [appsettings.json](src/Verdure.Mcp.Server/appsettings.json) 或使用用户机密：
    ```bash
    cd src/Verdure.Mcp.Server
-   dotnet user-secrets set "AzureOpenAI:ApiKey" "你的-api-密钥"
+   dotnet user-secrets set "ImageGeneration:Alibaba:ApiKey" "你的百炼-api-密钥"
    dotnet user-secrets set "ConnectionStrings:DefaultConnection" "你的连接字符串"
    ```
+   
+   > 默认生图走阿里云百炼（通义万相）。如需改回 Azure OpenAI，设置 `ImageGeneration:Provider` 为 `Azure` 并配置 `AzureOpenAI` 节。
 
 4. **运行数据库迁移**
    ```bash
@@ -131,6 +134,14 @@
    ```bash
    dotnet run
    ```
+
+   > **前端白屏 / 一直停在「正在加载…」？**
+   > 这是 Blazor WebAssembly 的静态资源清单缓存不一致（`_framework` 下的 `dotnet.js` 与实际 `.wasm` 哈希不匹配，浏览器拿到 404）。
+   > 先执行一次清理再启动即可：
+   > ```bash
+   > dotnet clean && dotnet run
+   > ```
+   > 若仍有问题，删除 `src/Verdure.Mcp.Web/{bin,obj}` 和 `src/Verdure.Mcp.Server/{bin,obj}` 后重试。生产部署用 `dotnet publish` 产物，不存在该问题。
 
 6. **验证安装**
    - Web 界面：`http://localhost:5000`
@@ -196,7 +207,7 @@ src/
 | **数据库** | PostgreSQL, Entity Framework Core |
 | **身份验证** | Keycloak, JWT Bearer Tokens |
 | **后台作业** | Hangfire |
-| **AI 服务** | Azure OpenAI (DALL-E 3) |
+| **AI 服务** | 阿里云百炼（通义万相 文生图）、Azure OpenAI (DALL-E 3)（可切换） |
 | **邮件** | MailKit/SMTP |
 | **容器化** | Docker, Docker Compose |
 
@@ -214,13 +225,14 @@ src/
 | `/image/mcp` | 仅图像生成 | AI 图像工作流 |
 | `/email/mcp` | 仅邮件工具 | 通知系统 |
 | `/music/mcp` | 音乐/音频工具 | 物联网音频控制 |
+| `/voice/mcp` | 语音合成工具 | 文本转语音（TTS） |
 | `/debug/mcp` | 调试工具 | 开发和测试 |
 
 ### 🔨 工具目录
 
 #### 1️⃣ **generate_image** - AI 图像生成
 
-使用 Azure OpenAI DALL-E 3 生成高质量图像。
+使用阿里云百炼（通义万相）文生图生成高质量图像；`ImageGeneration:Provider=Azure` 时改用 Azure OpenAI DALL-E 3。
 
 **参数：**
 - `prompt`（必需，字符串）：图像描述文本
@@ -289,7 +301,21 @@ src/
 
 **用途：** 在带扬声器模块的 ESP32 设备上触发音频播放。
 
-#### 5️⃣ **debug_headers** - 检查请求头
+#### 5️⃣ **text_to_speech** - 语音合成（TTS）
+
+把文本合成为语音并返回可播放的 URL，可选直接推送到用户设备（`action=audio`，需要 `X-User-Id`）。
+
+- 提供方可切换：`Tts:Provider` = `DeepSeek`（默认，官方 `/v1/tools/tts`）/ `AzureSpeech` / `None`
+- 输出格式可配置：`Tts:OutputFormat` = `ogg`（默认，Opus/48kHz，与 `wwwroot/audios` 一致）/ `mp3` / `wav`
+- 提供方原生格式（DeepSeek=wav、Azure=mp3）与目标格式不一致时，用 **ffmpeg** 转码（Docker 镜像已内置）
+
+**参数：**
+- `text`（必需，字符串）：要朗读的文本
+- `voice`（可选）：DeepSeek 为 `stella`/`tide`；Azure 为 `zh-CN-XiaoxiaoNeural` 等
+- `format`（可选）：`wav` / `mp3` / `ogg`
+- `pushToDevice`（可选，布尔）：是否推送到用户设备（需要 `X-User-Id` 请求头）
+
+#### 6️⃣ **debug_headers** - 检查请求头
 
 调试工具，用于查看服务器接收到的所有 HTTP 头。
 
@@ -425,6 +451,18 @@ curl -H "Authorization: Bearer vtk_你的令牌" \
      http://localhost:5000/api/devices
 ```
 
+**令牌的三种传递方式（MCP 端点都支持）：**
+
+| 方式 | 示例 | 说明 |
+|---|---|---|
+| `Authorization: Bearer` | `Authorization: Bearer <key>` | **推荐**，所有 MCP 客户端都支持 |
+| `X-Api-Key` / `X-Api-Token` | `X-Api-Key: <key>` | 兼容只支持自定义头的客户端 |
+| 查询参数 | `https://mcp.example.com/all/mcp?access_token=<key>` | 仅用于无法设置请求头的场景 |
+
+> **关于 URL 里的 key**：新创建的 key 是 Base64Url（只含 `A-Za-z0-9-_`，**不含 `+` `/` `=`**），可以直接放进查询串。
+> 早期版本创建的 key 是标准 Base64，**约 47% 含 `+`、48% 含 `/`**，放进 URL 时 `+` 会被解码成空格导致 401。
+> 如果仍在使用旧 key 且必须走 URL，请自行 URL 编码（`+` → `%2B`），或到「访问令牌」页面重新创建一个。
+
 **SignalR（ESP32）：**
 ```cpp
 // 令牌作为查询参数传递
@@ -462,7 +500,49 @@ String url = "ws://server.com/hub/device?access_token=vtk_你的令牌";
     "DefaultConnection": "Host=localhost;Database=verdure_mcp;Username=postgres;Password=yourpassword"
   },
   
+  "AiChat": {
+    "Provider": "DeepSeek",
+    "DeepSeek": {
+      "Endpoint": "https://api.deepseek.com",
+      "ApiKey": "your-deepseek-api-key",
+      "Model": "deepseek-flash",
+      "Temperature": 1.0,
+      "MaxOutputTokens": 1024
+    }
+  },
+  
+  "ImageGeneration": {
+    "Provider": "Alibaba",
+    "Alibaba": {
+      "ApiKey": "your-dashscope-api-key",
+      "BaseUrl": "https://dashscope.aliyuncs.com",
+      "Model": "wan2.6-t2i",
+      "PromptExtend": true,
+      "Watermark": false
+    }
+  },
+  
+  "Tts": {
+    "Provider": "DeepSeek",
+    "OutputFormat": "ogg",
+    "DeepSeek": {
+      "ApiKey": "your-deepseek-api-key",
+      "VoiceId": "stella"
+    },
+    "AzureSpeech": {
+      "SubscriptionKey": "",
+      "Region": "eastus",
+      "VoiceName": "zh-CN-XiaoxiaoNeural"
+    }
+  },
+  
+  "AudioStorage": {
+    "StoragePath": "generated-audio",
+    "BaseUrl": "https://your-domain.com"
+  },
+  
   "AzureOpenAI": {
+    "_comment": "仅在 ImageGeneration:Provider = Azure 时使用",
     "Endpoint": "https://your-resource.openai.azure.com/",
     "ApiKey": "your-api-key",
     "DeploymentName": "dall-e-3",
@@ -497,9 +577,25 @@ String url = "ws://server.com/hub/device?access_token=vtk_你的令牌";
 # 数据库
 ConnectionStrings__DefaultConnection="Host=postgres;Database=verdure_mcp;..."
 
-# Azure OpenAI
-AzureOpenAI__ApiKey="你的安全-api-密钥"
-AzureOpenAI__Endpoint="https://your-resource.openai.azure.com/"
+# AI 对话（DeepSeek，Responses API）
+AiChat__Provider="DeepSeek"
+AiChat__DeepSeek__ApiKey="你的-deepseek-api-key"
+
+# 语音合成（TTS，默认 DeepSeek，未填 Key 时复用 AiChat__DeepSeek__ApiKey）
+Tts__Provider="DeepSeek"
+Tts__OutputFormat="ogg"
+
+# 生成音频的访问地址（设备端拿到的 URL 前缀）
+AudioStorage__BaseUrl="https://your-domain.com"
+
+# 生图（默认：阿里云百炼/通义万相）
+ImageGeneration__Provider="Alibaba"
+ImageGeneration__Alibaba__ApiKey="你的百炼-api-密钥"
+
+# 可选：切回 Azure OpenAI DALL-E
+# ImageGeneration__Provider="Azure"
+# AzureOpenAI__ApiKey="你的安全-api-密钥"
+# AzureOpenAI__Endpoint="https://your-resource.openai.azure.com/"
 
 # 邮件
 Email__SmtpPassword="你的安全-smtp-密码"
@@ -542,7 +638,7 @@ docker build -t verdure-mcp:latest -f docker/Dockerfile .
 docker run -d \
   -p 5000:8080 \
   -e ConnectionStrings__DefaultConnection="Host=postgres;..." \
-  -e AzureOpenAI__ApiKey="your-key" \
+  -e ImageGeneration__Alibaba__ApiKey="your-dashscope-key" \
   --name verdure-mcp \
   verdure-mcp:latest
 ```

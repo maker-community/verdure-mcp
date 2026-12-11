@@ -4,24 +4,7 @@ using Verdure.Mcp.Server.Settings;
 namespace Verdure.Mcp.Server.Services;
 
 /// <summary>
-/// 音频存储服务接口
-/// </summary>
-public interface IAudioStorageService
-{
-    Task<AudioStorageResult> SaveOggAsync(byte[] audioBytes, Guid audioId, CancellationToken cancellationToken = default);
-}
-
-/// <summary>
-/// 音频存储结果
-/// </summary>
-public class AudioStorageResult
-{
-    public string OggUrl { get; set; } = string.Empty;
-    public int Size { get; set; }
-}
-
-/// <summary>
-/// 音频存储服务实现
+/// 生成音频存储实现（与 <see cref="ImageStorageService"/> 保持一致的落盘 + URL 规则）
 /// </summary>
 public class AudioStorageService : IAudioStorageService
 {
@@ -39,12 +22,18 @@ public class AudioStorageService : IAudioStorageService
         _logger = logger;
     }
 
-    public async Task<AudioStorageResult> SaveOggAsync(
+    public Task<AudioStorageResult> SaveOggAsync(
         byte[] audioBytes,
         Guid audioId,
+        CancellationToken cancellationToken = default) =>
+        SaveAudioAsync(audioBytes, "ogg", audioId, cancellationToken);
+
+    public async Task<AudioStorageResult> SaveAudioAsync(
+        byte[] audio,
+        string format,
+        Guid id,
         CancellationToken cancellationToken = default)
     {
-        // 确保存储目录存在
         var storagePath = Path.Combine(_environment.WebRootPath ?? _environment.ContentRootPath, _settings.StoragePath);
         if (!Directory.Exists(storagePath))
         {
@@ -52,19 +41,60 @@ public class AudioStorageService : IAudioStorageService
             _logger.LogInformation("创建音频存储目录: {StoragePath}", storagePath);
         }
 
-        var oggFileName = $"{audioId}.ogg";
-        var oggFilePath = Path.Combine(storagePath, oggFileName);
-        await File.WriteAllBytesAsync(oggFilePath, audioBytes, cancellationToken);
+        var fileName = $"{id}.{AudioFormats.Normalize(format) ?? "wav"}";
+        var filePath = Path.Combine(storagePath, fileName);
+        await File.WriteAllBytesAsync(filePath, audio, cancellationToken);
 
         var baseUrl = _settings.BaseUrl.TrimEnd('/');
-        var oggUrl = $"{baseUrl}/{_settings.StoragePath}/{oggFileName}";
+        var url = string.IsNullOrEmpty(baseUrl)
+            ? $"/{_settings.StoragePath}/{fileName}"
+            : $"{baseUrl}/{_settings.StoragePath}/{fileName}";
 
-        _logger.LogInformation("音频已保存: {FilePath} ({Size} bytes)", oggFilePath, audioBytes.Length);
+        _logger.LogInformation("音频已保存 - {FilePath} ({Size} bytes)", filePath, audio.Length);
 
-        return new AudioStorageResult
+        return new AudioStorageResult { Url = url, OggUrl = url, FileName = fileName, Size = audio.Length };
+    }
+
+    public Task<int> CleanupExpiredAudioAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_settings.EnableAutoCleanup)
         {
-            OggUrl = oggUrl,
-            Size = audioBytes.Length
-        };
+            return Task.FromResult(0);
+        }
+
+        var storagePath = Path.Combine(_environment.WebRootPath ?? _environment.ContentRootPath, _settings.StoragePath);
+        if (!Directory.Exists(storagePath))
+        {
+            return Task.FromResult(0);
+        }
+
+        var cutoff = DateTime.UtcNow.AddDays(-Math.Max(_settings.RetentionDays, 1));
+        var deleted = 0;
+
+        foreach (var file in Directory.EnumerateFiles(storagePath))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                if (File.GetCreationTimeUtc(file) >= cutoff)
+                {
+                    continue;
+                }
+
+                File.Delete(file);
+                deleted++;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "清理过期音频失败: {File}", file);
+            }
+        }
+
+        if (deleted > 0)
+        {
+            _logger.LogInformation("清理完成，删除了 {Count} 个过期音频", deleted);
+        }
+
+        return Task.FromResult(deleted);
     }
 }

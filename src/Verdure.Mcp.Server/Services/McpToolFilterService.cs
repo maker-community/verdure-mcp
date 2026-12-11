@@ -19,6 +19,10 @@ public class McpToolFilterService
             toolName.Contains("music", StringComparison.OrdinalIgnoreCase)
             || toolName.Contains("audio", StringComparison.OrdinalIgnoreCase)
             || toolName.Contains("play", StringComparison.OrdinalIgnoreCase),
+        ["voice"] = toolName =>
+            toolName.Contains("speech", StringComparison.OrdinalIgnoreCase)
+            || toolName.Contains("tts", StringComparison.OrdinalIgnoreCase)
+            || toolName.Contains("voice", StringComparison.OrdinalIgnoreCase),
         ["all"] = _ => true // Accept all tools
     };
     

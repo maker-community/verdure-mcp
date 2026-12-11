@@ -31,11 +31,14 @@ builder.Services.AddOidcAuthentication(options =>
 {
     builder.Configuration.Bind("Keycloak", options.ProviderOptions);
     options.ProviderOptions.ResponseType = "code";
-    options.ProviderOptions.DefaultScopes.Add("openid");
-    options.ProviderOptions.DefaultScopes.Add("profile");
-    options.ProviderOptions.DefaultScopes.Add("email");
-    // Add offline_access scope to get refresh token
-    options.ProviderOptions.DefaultScopes.Add("offline_access");
+
+    // AddOidcAuthentication 默认已包含 openid/profile，直接 Add 会产生重复 scope
+    // （登录 URL 里出现 "openid profile openid profile"）；这里先清空再统一声明。
+    options.ProviderOptions.DefaultScopes.Clear();
+    foreach (var scope in CustomAuthorizationMessageHandler.RequiredScopes)
+    {
+        options.ProviderOptions.DefaultScopes.Add(scope);
+    }
 })
 .AddAccountClaimsPrincipalFactory<KeycloakRoleClaimsPrincipalFactory>();
 

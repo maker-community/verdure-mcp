@@ -13,12 +13,14 @@ EXPOSE 8080
 # - libuuid1: required by Microsoft.CognitiveServices.Speech native library
 # - libicu: globalization support
 # - tzdata: timezone support
+# - ffmpeg: TTS 音频转码（DeepSeek 输出 wav -> 设备端 ogg/opus）
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         curl \
         brotli \
         gzip \
         libuuid1 \
+        ffmpeg \
         libicu74 \
         tzdata \
     && rm -rf /var/lib/apt/lists/*

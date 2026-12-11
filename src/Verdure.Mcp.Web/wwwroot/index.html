@@ -5,7 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Verdure MCP 服务平台</title>
     <base href="/" />
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet" />
+    <!--
+      字体：不引用 Google Fonts。
+      fonts.googleapis.com 是跨域 render-blocking 请求（DNS + TLS + 样式表），弱网/受限网络下会长时间卡住首屏，
+      而 Roboto 在 Windows/macOS 上本来就取不到，最终仍回落到系统字体。
+      这里直接使用系统字体栈（Android/ChromeOS 自带 Roboto），中文字体补充 PingFang SC / Microsoft YaHei。
+    -->
     <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
     <link href="css/app.css" rel="stylesheet" />
     <style>
@@ -57,7 +62,7 @@
                 <circle cx="25" cy="25" r="20" fill="none" stroke="#6750A4" stroke-width="4"
                         stroke-dasharray="90 150" stroke-linecap="round"/>
             </svg>
-            <p style="margin-top: 20px; color: #6750A4; font-family: Roboto, sans-serif;">正在加载...</p>
+            <p style="margin-top: 20px; color: #6750A4; font-family: 'Roboto', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;">正在加载...</p>
         </div>
     </div>
 

@@ -55,7 +55,7 @@ You can directly access our running Verdure MCP services:
 - Bearer token authentication
 
 ### 🎨 **AI-Powered Tools**
-- **Image Generation**: Azure OpenAI DALL-E integration with customizable parameters
+- **Image Generation**: Alibaba Cloud Model Studio (Tongyi Wanxiang) text-to-image, with a switch back to Azure OpenAI DALL-E, customizable parameters
 - **Email Notifications**: Send generated content via SMTP
 - **Music/Audio Playback**: Trigger audio playback on connected devices
 - **Debug Tools**: Request inspection and header analysis
@@ -97,7 +97,8 @@ You can directly access our running Verdure MCP services:
 
 - **.NET 10.0 SDK** or later
 - **PostgreSQL** database
-- **Azure OpenAI** resource with DALL-E deployment (optional, for image generation)
+- **Alibaba Cloud Model Studio (DashScope) API key** (default image provider)
+- **Azure OpenAI** resource with DALL-E deployment (optional, used when `ImageGeneration:Provider=Azure`)
 - **Keycloak** server (optional, for production authentication)
 
 ### Installation
@@ -118,9 +119,11 @@ You can directly access our running Verdure MCP services:
    Update [appsettings.json](src/Verdure.Mcp.Server/appsettings.json) or use user secrets:
    ```bash
    cd src/Verdure.Mcp.Server
-   dotnet user-secrets set "AzureOpenAI:ApiKey" "your-api-key"
+   dotnet user-secrets set "ImageGeneration:Alibaba:ApiKey" "your-dashscope-api-key"
    dotnet user-secrets set "ConnectionStrings:DefaultConnection" "your-connection-string"
    ```
+   
+   > Image generation defaults to Alibaba Cloud Model Studio (Tongyi Wanxiang). To use Azure OpenAI instead, set `ImageGeneration:Provider` to `Azure` and fill in the `AzureOpenAI` section.
 
 4. **Run database migrations**
    ```bash
@@ -196,7 +199,7 @@ src/
 | **Database** | PostgreSQL, Entity Framework Core |
 | **Authentication** | Keycloak, JWT Bearer Tokens |
 | **Background Jobs** | Hangfire |
-| **AI Services** | Azure OpenAI (DALL-E 3) |
+| **AI Services** | Alibaba Cloud Model Studio (Tongyi Wanxiang), Azure OpenAI (DALL-E 3) as fallback |
 | **Email** | MailKit/SMTP |
 | **Containerization** | Docker, Docker Compose |
 
@@ -220,7 +223,7 @@ The server provides different sets of tools based on the endpoint you connect to
 
 #### 1️⃣ **generate_image** - AI Image Generation
 
-Generates high-quality images using Azure OpenAI DALL-E 3.
+Generates high-quality images with Alibaba Cloud Model Studio (Tongyi Wanxiang) text-to-image; uses Azure OpenAI DALL-E 3 when `ImageGeneration:Provider=Azure`.
 
 **Parameters:**
 - `prompt` (required, string): Text description of the image to generate
@@ -425,6 +428,18 @@ curl -H "Authorization: Bearer vtk_your_token_here" \
      http://localhost:5000/api/devices
 ```
 
+**令牌的三种传递方式（MCP 端点都支持）：**
+
+| Method | Example | Notes |
+|---|---|---|
+| `Authorization: Bearer` | `Authorization: Bearer <key>` | **Recommended**, supported by every MCP client |
+| `X-Api-Key` / `X-Api-Token` | `X-Api-Key: <key>` | For clients that can only send custom headers |
+| Query parameter | `https://mcp.example.com/all/mcp?access_token=<key>` | Only when headers are impossible |
+
+> **Keys in URLs**: newly created keys use Base64Url (`A-Za-z0-9-_` only, no `+` `/` `=`), so they can be placed in a query string as-is.
+> Keys created by older versions were standard Base64 — about 47% contain `+` and 48% contain `/`; an unencoded `+` in a URL is decoded as a space and the request fails with 401.
+> If you must use an old key in a URL, URL-encode it (`+` → `%2B`) or create a new key on the Tokens page.
+
 **SignalR (ESP32):**
 ```cpp
 // Token passed as query parameter
@@ -462,7 +477,49 @@ For production deployments, integrate with Keycloak for enterprise SSO:
     "DefaultConnection": "Host=localhost;Database=verdure_mcp;Username=postgres;Password=yourpassword"
   },
   
+  "AiChat": {
+    "Provider": "DeepSeek",
+    "DeepSeek": {
+      "Endpoint": "https://api.deepseek.com",
+      "ApiKey": "your-deepseek-api-key",
+      "Model": "deepseek-flash",
+      "Temperature": 1.0,
+      "MaxOutputTokens": 1024
+    }
+  },
+  
+  "ImageGeneration": {
+    "Provider": "Alibaba",
+    "Alibaba": {
+      "ApiKey": "your-dashscope-api-key",
+      "BaseUrl": "https://dashscope.aliyuncs.com",
+      "Model": "wan2.6-t2i",
+      "PromptExtend": true,
+      "Watermark": false
+    }
+  },
+  
+  "Tts": {
+    "Provider": "DeepSeek",
+    "OutputFormat": "ogg",
+    "DeepSeek": {
+      "ApiKey": "your-deepseek-api-key",
+      "VoiceId": "stella"
+    },
+    "AzureSpeech": {
+      "SubscriptionKey": "",
+      "Region": "eastus",
+      "VoiceName": "zh-CN-XiaoxiaoNeural"
+    }
+  },
+  
+  "AudioStorage": {
+    "StoragePath": "generated-audio",
+    "BaseUrl": "https://your-domain.com"
+  },
+  
   "AzureOpenAI": {
+    "_comment": "Only used when ImageGeneration:Provider = Azure",
     "Endpoint": "https://your-resource.openai.azure.com/",
     "ApiKey": "your-api-key",
     "DeploymentName": "dall-e-3",
@@ -497,9 +554,25 @@ For production deployments, integrate with Keycloak for enterprise SSO:
 # Database
 ConnectionStrings__DefaultConnection="Host=postgres;Database=verdure_mcp;..."
 
-# Azure OpenAI
-AzureOpenAI__ApiKey="your-secure-api-key"
-AzureOpenAI__Endpoint="https://your-resource.openai.azure.com/"
+# AI chat (DeepSeek, Responses API)
+AiChat__Provider="DeepSeek"
+AiChat__DeepSeek__ApiKey="your-deepseek-api-key"
+
+# TTS (default: DeepSeek; falls back to AiChat__DeepSeek__ApiKey when empty)
+Tts__Provider="DeepSeek"
+Tts__OutputFormat="ogg"
+
+# Base URL for generated audio files
+AudioStorage__BaseUrl="https://your-domain.com"
+
+# Image generation (default: Alibaba Cloud Model Studio)
+ImageGeneration__Provider="Alibaba"
+ImageGeneration__Alibaba__ApiKey="your-dashscope-api-key"
+
+# Optional: switch back to Azure OpenAI DALL-E
+# ImageGeneration__Provider="Azure"
+# AzureOpenAI__ApiKey="your-secure-api-key"
+# AzureOpenAI__Endpoint="https://your-resource.openai.azure.com/"
 
 # Email
 Email__SmtpPassword="your-secure-smtp-password"
@@ -542,7 +615,7 @@ docker build -t verdure-mcp:latest -f docker/Dockerfile .
 docker run -d \
   -p 5000:8080 \
   -e ConnectionStrings__DefaultConnection="Host=postgres;..." \
-  -e AzureOpenAI__ApiKey="your-key" \
+  -e ImageGeneration__Alibaba__ApiKey="your-dashscope-key" \
   --name verdure-mcp \
   verdure-mcp:latest
 ```

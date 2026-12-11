@@ -1,5 +1,6 @@
 html, body {
-    font-family: 'Roboto', 'Helvetica Neue', sans-serif;
+    /* 系统字体栈：不依赖 Google Fonts 外链，Android/ChromeOS 自带 Roboto，中英文都有合适回退 */
+    font-family: 'Roboto', 'Segoe UI', 'Helvetica Neue', 'Arial', 'PingFang SC', 'Microsoft YaHei', sans-serif;
     /* Material Design 3 improved readability */
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;

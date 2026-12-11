@@ -2,13 +2,19 @@ using Hangfire;
 using Hangfire.PostgreSql;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.IdentityModel.Tokens;
+using ModelContextProtocol.AspNetCore;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
+using OpenAI;
+using OpenAI.Responses;
 using Scalar.AspNetCore;
+using System.ClientModel;
+using System.IO.Compression;
 using Verdure.Mcp.Infrastructure.Data;
 using Verdure.Mcp.Infrastructure.Services;
 using Verdure.Mcp.Server.Authentication;
@@ -21,6 +27,9 @@ using Verdure.Mcp.Server.Tools;
 using Verdure.Mcp.Server.Utils;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// 本地私密配置（含 API Key），已在 .gitignore 中忽略，不存在时自动跳过
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
 // Add configuration
 builder.Services.Configure<AzureOpenAISettings>(
@@ -66,7 +75,20 @@ builder.Services.AddMemoryCache(options =>
 });
 
 // Add infrastructure services
-builder.Services.AddScoped<IImageGenerationService, ImageGenerationService>();
+// 生图服务：默认走阿里云百炼（通义万相），可通过 ImageGeneration:Provider=Azure 切回 Azure OpenAI
+builder.Services.Configure<ImageGenerationSettings>(
+    builder.Configuration.GetSection(ImageGenerationSettings.SectionName));
+builder.Services.AddHttpClient();
+
+var imageGenerationProvider = builder.Configuration[$"{ImageGenerationSettings.SectionName}:Provider"] ?? "Alibaba";
+if (string.Equals(imageGenerationProvider, "Azure", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IImageGenerationService, ImageGenerationService>();
+}
+else
+{
+    builder.Services.AddScoped<IImageGenerationService, AlibabaImageGenerationService>();
+}
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<ITokenValidationService, TokenValidationService>();
 builder.Services.AddScoped<IMcpServiceService, McpServiceService>();
@@ -74,45 +96,83 @@ builder.Services.AddScoped<IImageStorageService, ImageStorageService>();
 builder.Services.AddScoped<IAudioStorageService, AudioStorageService>();
 builder.Services.AddScoped<IAudioSynthesisService, AudioSynthesisService>();
 
-// Add AI Group Chat services
-builder.Services.AddScoped<IAgentOrchestrationService, AgentOrchestrationService>();
-builder.Services.AddScoped<ChatRoomSeeder>();
+// 语音合成（TTS）：提供方可切换（DeepSeek / AzureSpeech / None），输出格式由 Tts:OutputFormat 决定
+builder.Services.Configure<TtsSettings>(builder.Configuration.GetSection(TtsSettings.SectionName));
+builder.Services.Configure<AudioStorageSettings>(builder.Configuration.GetSection(AudioStorageSettings.SectionName));
 
-// Configure Azure OpenAI Chat settings for group chat
+var ttsProvider = builder.Configuration[$"{TtsSettings.SectionName}:Provider"] ?? "DeepSeek";
+if (ttsProvider.Equals("None", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<ITtsProvider, DisabledTtsProvider>();
+}
+else if (ttsProvider.Equals("AzureSpeech", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<ITtsProvider, AzureSpeechTtsProvider>();
+}
+else
+{
+    builder.Services.AddScoped<ITtsProvider, DeepSeekTtsProvider>();
+}
+
+builder.Services.AddSingleton<IAudioTranscoder, FfmpegAudioTranscoder>();
+builder.Services.AddScoped<ITtsService, TtsService>();
+builder.Services.AddScoped<IAudioStorageService, AudioStorageService>();
+
+// Add AI Group Chat services
+// 对话模型由 IChatClient 提供：优先 DeepSeek（Responses API，OpenAI 兼容），
+// 未配置 DeepSeek 时回退到 AzureOpenAIChat（WorkflowManager 的 Agent Framework 依赖它）
+builder.Services.Configure<AiChatSettings>(
+    builder.Configuration.GetSection(AiChatSettings.SectionName));
 builder.Services.Configure<AzureOpenAIChatSettings>(
     builder.Configuration.GetSection(AzureOpenAIChatSettings.SectionName));
 
-// Configure IChatClient for Agent Framework
-// This will be used by WorkflowManager to create agents
-builder.Services.AddSingleton<Microsoft.Extensions.AI.IChatClient>(sp =>
+var aiChatSettings = builder.Configuration.GetSection(AiChatSettings.SectionName).Get<AiChatSettings>();
+var useDeepSeek = aiChatSettings is not null &&
+                  aiChatSettings.Provider.Equals("DeepSeek", StringComparison.OrdinalIgnoreCase) &&
+                  !string.IsNullOrWhiteSpace(aiChatSettings.DeepSeek.ApiKey);
+var azureChatSettings = builder.Configuration.GetSection(AzureOpenAIChatSettings.SectionName).Get<AzureOpenAIChatSettings>();
+var useAzureChat = azureChatSettings is not null &&
+                   !string.IsNullOrWhiteSpace(azureChatSettings.Endpoint) &&
+                   !azureChatSettings.Endpoint.Contains("your-resource", StringComparison.OrdinalIgnoreCase);
+
+if (useDeepSeek)
 {
-    var configuration = sp.GetRequiredService<IConfiguration>();
-    var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
-    var logger = loggerFactory.CreateLogger("IChatClient");
-    
-    // Get Azure OpenAI Chat settings (dedicated for group chat)
-    var azureOpenAIChatSettings = configuration.GetSection(AzureOpenAIChatSettings.SectionName).Get<AzureOpenAIChatSettings>();
-    
-    if (azureOpenAIChatSettings == null || string.IsNullOrEmpty(azureOpenAIChatSettings.Endpoint))
+    // DeepSeek 官方 Responses API：POST {Endpoint}/responses
+    builder.Services.AddSingleton<IChatClient>(_ =>
     {
-        throw new InvalidOperationException("Azure OpenAI Chat settings not configured properly. Please configure AzureOpenAIChat section in appsettings.json");
-    }
-    
-    logger.LogInformation("Configuring IChatClient for AI Group Chat with Azure OpenAI endpoint: {Endpoint}, deployment: {Deployment}",
-        azureOpenAIChatSettings.Endpoint, azureOpenAIChatSettings.DeploymentName);
-    
-    // Create Azure OpenAI client
-    var azureClient = new Azure.AI.OpenAI.AzureOpenAIClient(
-        new Uri(azureOpenAIChatSettings.Endpoint),
-        new Azure.AzureKeyCredential(azureOpenAIChatSettings.ApiKey));
-    
-    // Create IChatClient using Microsoft.Extensions.AI.OpenAI
-    var chatClient = azureClient.GetChatClient(azureOpenAIChatSettings.DeploymentName).AsIChatClient();
-    
-    logger.LogInformation("IChatClient configured successfully for AI Group Chat");
-    
-    return chatClient;
-});
+        var options = new ResponsesClientOptions
+        {
+            Endpoint = new Uri(aiChatSettings!.DeepSeek.Endpoint)
+        };
+        var responsesClient = new ResponsesClient(new ApiKeyCredential(aiChatSettings.DeepSeek.ApiKey), options);
+        return responsesClient.AsIChatClient(aiChatSettings.DeepSeek.Model);
+    });
+}
+else if (useAzureChat)
+{
+    builder.Services.AddSingleton<IChatClient>(sp =>
+    {
+        var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("IChatClient");
+        logger.LogInformation(
+            "Configuring IChatClient with Azure OpenAI: {Endpoint}, deployment: {Deployment}",
+            azureChatSettings!.Endpoint, azureChatSettings.DeploymentName);
+
+        var azureClient = new Azure.AI.OpenAI.AzureOpenAIClient(
+            new Uri(azureChatSettings.Endpoint),
+            new Azure.AzureKeyCredential(azureChatSettings.ApiKey));
+
+        return azureClient.GetChatClient(azureChatSettings.DeploymentName).AsIChatClient();
+    });
+}
+else
+{
+    // WorkflowManager 强依赖 IChatClient；两者都没配时给出明确错误而不是启动后神秘失败
+    throw new InvalidOperationException(
+        "AI 对话模型未配置：请在 appsettings.json 中配置 AiChat:DeepSeek:ApiKey（推荐）或 AzureOpenAIChat:Endpoint/ApiKey");
+}
+
+builder.Services.AddScoped<IAgentOrchestrationService, AgentOrchestrationService>();
+builder.Services.AddScoped<ChatRoomSeeder>();
 
 // Add WorkflowManager as singleton (for workflow caching)
 builder.Services.AddSingleton<WorkflowManager>();
@@ -150,6 +210,11 @@ builder.Services.AddScoped<ChatMessageBackgroundJob>();
 builder.Services.AddMcpServer()
     .WithHttpTransport(options =>
     {
+        // MCP C# SDK 2.x 把 Streamable HTTP 的默认会话模式改成 Stateless（2026-07-28 协议修订取消了 Mcp-Session-Id）。
+        // 显式保持原有行为：走 initialize 握手的客户端依旧拿到真正的会话（Mcp-Session-Id + GET/DELETE），
+        // 使用新协议修订的客户端则在同一端点上走无状态，避免升级后现有客户端行为发生变化。
+        options.SessionMode = HttpServerSessionMode.StatefulForInitializeClients;
+
         // Configure per-session options to filter tools based on route
         options.ConfigureSessionOptions = async (httpContext, mcpOptions, cancellationToken) =>
         {
@@ -223,9 +288,12 @@ if (keycloakSettings != null && !string.IsNullOrEmpty(keycloakSettings.Authority
     {
         options.ForwardDefaultSelector = context =>
         {
-            var path = context.Request.Path.Value ?? string.Empty;
-            // If request targets MCP endpoints (contains /mcp) prefer ApiToken
-            if (path.EndsWith("/mcp", StringComparison.OrdinalIgnoreCase))
+            // 归一化路径：去掉尾部斜杠，兼容 /mcp、/mcp/、/{category}/mcp、/{category}/mcp/
+            // 以及 MCP 传输可能扩展的子路径（如 /mcp/sse、/mcp/message）
+            var path = (context.Request.Path.Value ?? string.Empty).TrimEnd('/');
+            if (path.Equals("/mcp", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith("/mcp", StringComparison.OrdinalIgnoreCase) ||
+                path.Contains("/mcp/", StringComparison.OrdinalIgnoreCase))
             {
                 return "ApiToken";
             }
@@ -258,6 +326,26 @@ builder.Services.AddOpenTelemetry()
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation())
     .WithLogging();
+
+// 响应压缩：Blazor WASM 首屏依赖的静态资源由 UseStaticFiles 直接提供，
+// 此前是未压缩传输（MudBlazor.min.css 610KB、AuthenticationService.js 292KB、MudBlazor.min.js 75KB）。
+// _framework 下的 .br/.gz 预压缩资源会带 Content-Encoding 头，压缩中间件会自动跳过，不会重复压缩。
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    // 补充默认未覆盖的类型：application/wasm 用于 _framework 兜底，image/svg+xml 用于 MudBlazor 图标
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
+    [
+        "application/wasm",
+        "image/svg+xml"
+    ]);
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
+    options.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(options =>
+    options.Level = CompressionLevel.Fastest);
 
 var app = builder.Build();
 
@@ -307,6 +395,9 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Configure the HTTP request pipeline
+// 压缩中间件必须在任何写入响应体的中间件之前注册
+app.UseResponseCompression();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -316,7 +407,18 @@ if (app.Environment.IsDevelopment())
 
 // Serve Blazor WASM static files
 app.UseBlazorFrameworkFiles();
-app.UseStaticFiles();
+// 首屏体积优化：wwwroot 下的静态资源统一响应压缩（见 AddResponseCompression），
+// 这里再补上缓存策略——除 appsettings.json（运行时可能被挂载替换）外，其余资源允许缓存一天，
+// 省掉重复访问时的条件请求往返；ETag/Last-Modified 仍由静态文件中间件负责，资源更新后浏览器会立即拿到新版本。
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        ctx.Context.Response.Headers.CacheControl = ctx.File.Name.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase)
+            ? "no-cache"
+            : "public,max-age=86400";
+    }
+});
 
 // Ensure generated-images directory exists and serve it
 var imageStorageSettings = builder.Configuration.GetSection(ImageStorageSettings.SectionName).Get<ImageStorageSettings>();
@@ -345,10 +447,14 @@ app.UseAuthorization();
 // - /email/mcp : Only email tools
 // - /debug/mcp : Only debug tools (for troubleshooting)
 // - /all/mcp   : All tools
-app.MapMcp("/{toolCategory}/mcp").RequireAuthorization();
-
-// Also map root /mcp for backwards compatibility (uses all tools)
-app.MapMcp("/mcp").RequireHost("*").RequireAuthorization();
+var requireApiToken = builder.Configuration.GetValue($"{AuthenticationSettings.SectionName}:RequireToken", true);
+var mcpCategoryEndpoint = app.MapMcp("/{toolCategory}/mcp");
+var mcpRootEndpoint = app.MapMcp("/mcp").RequireHost("*");
+if (requireApiToken)
+{
+    mcpCategoryEndpoint.RequireAuthorization();
+    mcpRootEndpoint.RequireAuthorization();
+}
 
 // Map Hangfire dashboard (only in development)
 if (app.Environment.IsDevelopment())
@@ -442,7 +548,11 @@ if (app.Environment.IsDevelopment())
 }
 
 // Fallback to index.html for SPA routing
-app.MapFallbackToFile("index.html");
+// index.html 引用的是未加指纹的资源路径，且会随每次发布变化，因此禁止强缓存，保证升级后立即生效
+app.MapFallbackToFile("index.html", new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache"
+});
 
 app.Logger.LogInformation("Verdure MCP Server started");
 

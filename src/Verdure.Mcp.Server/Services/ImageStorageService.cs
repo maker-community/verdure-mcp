@@ -1,7 +1,5 @@
 using Microsoft.Extensions.Options;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 using Verdure.Mcp.Server.Settings;
 
 namespace Verdure.Mcp.Server.Services;
@@ -11,6 +9,9 @@ namespace Verdure.Mcp.Server.Services;
 /// </summary>
 public class ImageStorageService : IImageStorageService
 {
+    /// <summary>推送设备的 JPEG 质量（1-100），85 是画质与体积的平衡点</summary>
+    private const int JpegQuality = 85;
+
     private readonly ImageStorageSettings _settings;
     private readonly IWebHostEnvironment _environment;
     private readonly ILogger<ImageStorageService> _logger;
@@ -46,23 +47,14 @@ public class ImageStorageService : IImageStorageService
             var pngFilePath = Path.Combine(storagePath, pngFileName);
             await File.WriteAllBytesAsync(pngFilePath, imageBytes, cancellationToken);
 
-            // 2. 使用 ImageSharp 转换为 JPEG 格式（用于推送到设备）
+            // 2. 使用 SkiaSharp 转换为 JPEG 格式（用于推送到设备）
             byte[] jpegBytes;
-            using (var inputStream = new MemoryStream(imageBytes))
-            using (var outputStream = new MemoryStream())
+            using (var bitmap = SKBitmap.Decode(imageBytes)
+                ?? throw new InvalidOperationException("无法解码生成的图片数据"))
+            using (var image = SKImage.FromBitmap(bitmap))
+            using (var data = image.Encode(SKEncodedImageFormat.Jpeg, JpegQuality))
             {
-                using (var image = await Image.LoadAsync(inputStream, cancellationToken))
-                {
-                    // 配置 JPEG 编码器
-                    var encoder = new JpegEncoder
-                    {
-                        Quality = 85 // 设置质量（1-100），85 是平衡质量和大小的推荐值
-                    };
-
-                    await image.SaveAsync(outputStream, encoder, cancellationToken);
-                }
-                
-                jpegBytes = outputStream.ToArray();
+                jpegBytes = data.ToArray();
             }
 
             // 3. 保存 JPEG 文件

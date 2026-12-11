@@ -3,6 +3,11 @@
   <PropertyGroup>
     <Product>Verdure MCP Server</Product>
     <UserSecretsId>verdure-mcp-server</UserSecretsId>
+    <!--
+      OpenAI SDK 2.9 仍把 Responses API（ResponsesClient）标记为实验性（OPENAI001）。
+      DeepSeek 的 Responses API 已正式提供，这里显式接受该诊断；后续 SDK 转正后可移除。
+    -->
+    <NoWarn>$(NoWarn);OPENAI001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,13 +19,16 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <PackageReference Include="Hangfire.Core" />
     <PackageReference Include="Hangfire.AspNetCore" />
     <PackageReference Include="Hangfire.PostgreSql" />
     <PackageReference Include="Scalar.AspNetCore" />
-    <PackageReference Include="SixLabors.ImageSharp" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <PackageReference Include="Microsoft.CognitiveServices.Speech" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
@@ -30,6 +38,17 @@
     <PackageReference Include="Microsoft.Extensions.AI" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
     <PackageReference Include="OpusSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      本地私密配置（含 API Key）：默认 Content 项只保证随项目存在，这里补充复制到输出目录，
+      并且不进入发布产物（发布/镜像不会带 API Key）。.gitignore 已忽略该文件。
+    -->
+    <Content Update="appsettings.Local.json" Condition="Exists('appsettings.Local.json')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Never</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>

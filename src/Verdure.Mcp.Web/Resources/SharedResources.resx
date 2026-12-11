@@ -176,7 +176,7 @@
     <value>AI Image Generation</value>
   </data>
   <data name="Index_AIImageGenerationDesc" xml:space="preserve">
-    <value>Integrated with Azure OpenAI DALL-E, supporting high-quality image generation in various sizes and styles</value>
+    <value>Integrated with Alibaba Cloud Model Studio (Tongyi Wanxiang) text-to-image, with an option to switch back to Azure OpenAI DALL-E, supporting high-quality image generation in various sizes and styles</value>
   </data>
   <data name="Index_EmailService" xml:space="preserve">
     <value>Email Service</value>

@@ -6,9 +6,12 @@
 <MudDialog>
     <DialogContent>
         <MudForm @ref="_form" @bind-IsValid="@_formValid">
+            <!-- Immediate="true"：输入即校验。否则 MudTextField 要失焦才校验，
+                 _formValid 保持 false，"创建"按钮会一直是禁用态，用户以为点不了 -->
             <MudTextField @bind-Value="_tokenName" Label="@L["CreateToken_NameLabel"]" Required="true"
                           RequiredError="@L["CreateToken_NameRequired"]"
-                          HelperText="@L["CreateToken_NameHelper"]" />
+                          HelperText="@L["CreateToken_NameHelper"]"
+                          Immediate="true" />
         </MudForm>
 
         @if (_createdToken != null)
@@ -36,7 +39,10 @@
         @if (_createdToken == null)
         {
             <MudButton OnClick="Cancel">@L["Cancel"]</MudButton>
-            <MudButton Color="Color.Primary" OnClick="Create" Disabled="@(!_formValid || _creating)">
+            <!-- 直接以名称是否为空判断可用性，避免依赖 MudForm 的异步校验时机
+                 （MudTextField 默认失焦才校验，会让按钮长时间保持禁用） -->
+            <MudButton Color="Color.Primary" OnClick="Create"
+                       Disabled="@(string.IsNullOrWhiteSpace(_tokenName) || _creating)">
                 @if (_creating)
                 {
                     <MudProgressCircular Size="Size.Small" Indeterminate="true" />

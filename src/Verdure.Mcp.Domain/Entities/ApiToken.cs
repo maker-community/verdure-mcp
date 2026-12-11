@@ -21,6 +21,12 @@ public class ApiToken
     public required string TokenHash { get; set; }
 
     /// <summary>
+    /// Deterministic SHA-256 (hex) of the raw token, used for O(1) lookup.
+    /// Tokens created before this column existed are null and fall back to a full scan.
+    /// </summary>
+    public string? TokenLookupHash { get; set; }
+
+    /// <summary>
     /// Name/description for the token
     /// </summary>
     public required string Name { get; set; }

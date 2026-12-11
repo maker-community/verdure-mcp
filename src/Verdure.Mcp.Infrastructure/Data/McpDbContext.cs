@@ -160,6 +160,10 @@ public class McpDbContext : DbContext
                 .HasColumnName("token_hash")
                 .IsRequired()
                 .HasMaxLength(128);
+
+            entity.Property(e => e.TokenLookupHash)
+                .HasColumnName("token_lookup_hash")
+                .HasMaxLength(64);
             
             entity.Property(e => e.Name)
                 .HasColumnName("name")
@@ -193,6 +197,8 @@ public class McpDbContext : DbContext
 
             // Indexes
             entity.HasIndex(e => e.TokenHash).IsUnique();
+            // 校验时按确定性摘要精确查找（O(1)），避免全表逐条 PBKDF2
+            entity.HasIndex(e => e.TokenLookupHash).IsUnique();
             entity.HasIndex(e => e.IsActive);
             entity.HasIndex(e => e.UserId);
         });
