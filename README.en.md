@@ -428,6 +428,18 @@ curl -H "Authorization: Bearer vtk_your_token_here" \
      http://localhost:5000/api/devices
 ```
 
+**令牌的三种传递方式（MCP 端点都支持）：**
+
+| Method | Example | Notes |
+|---|---|---|
+| `Authorization: Bearer` | `Authorization: Bearer <key>` | **Recommended**, supported by every MCP client |
+| `X-Api-Key` / `X-Api-Token` | `X-Api-Key: <key>` | For clients that can only send custom headers |
+| Query parameter | `https://mcp.example.com/all/mcp?access_token=<key>` | Only when headers are impossible |
+
+> **Keys in URLs**: newly created keys use Base64Url (`A-Za-z0-9-_` only, no `+` `/` `=`), so they can be placed in a query string as-is.
+> Keys created by older versions were standard Base64 — about 47% contain `+` and 48% contain `/`; an unencoded `+` in a URL is decoded as a space and the request fails with 401.
+> If you must use an old key in a URL, URL-encode it (`+` → `%2B`) or create a new key on the Tokens page.
+
 **SignalR (ESP32):**
 ```cpp
 // Token passed as query parameter

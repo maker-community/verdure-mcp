@@ -135,6 +135,14 @@
    dotnet run
    ```
 
+   > **前端白屏 / 一直停在「正在加载…」？**
+   > 这是 Blazor WebAssembly 的静态资源清单缓存不一致（`_framework` 下的 `dotnet.js` 与实际 `.wasm` 哈希不匹配，浏览器拿到 404）。
+   > 先执行一次清理再启动即可：
+   > ```bash
+   > dotnet clean && dotnet run
+   > ```
+   > 若仍有问题，删除 `src/Verdure.Mcp.Web/{bin,obj}` 和 `src/Verdure.Mcp.Server/{bin,obj}` 后重试。生产部署用 `dotnet publish` 产物，不存在该问题。
+
 6. **验证安装**
    - Web 界面：`http://localhost:5000`
    - 健康检查：`http://localhost:5000/health`
@@ -442,6 +450,18 @@ curl -X POST "http://localhost:5000/admin/tokens?name=my-app-token"
 curl -H "Authorization: Bearer vtk_你的令牌" \
      http://localhost:5000/api/devices
 ```
+
+**令牌的三种传递方式（MCP 端点都支持）：**
+
+| 方式 | 示例 | 说明 |
+|---|---|---|
+| `Authorization: Bearer` | `Authorization: Bearer <key>` | **推荐**，所有 MCP 客户端都支持 |
+| `X-Api-Key` / `X-Api-Token` | `X-Api-Key: <key>` | 兼容只支持自定义头的客户端 |
+| 查询参数 | `https://mcp.example.com/all/mcp?access_token=<key>` | 仅用于无法设置请求头的场景 |
+
+> **关于 URL 里的 key**：新创建的 key 是 Base64Url（只含 `A-Za-z0-9-_`，**不含 `+` `/` `=`**），可以直接放进查询串。
+> 早期版本创建的 key 是标准 Base64，**约 47% 含 `+`、48% 含 `/`**，放进 URL 时 `+` 会被解码成空格导致 401。
+> 如果仍在使用旧 key 且必须走 URL，请自行 URL 编码（`+` → `%2B`），或到「访问令牌」页面重新创建一个。
 
 **SignalR（ESP32）：**
 ```cpp

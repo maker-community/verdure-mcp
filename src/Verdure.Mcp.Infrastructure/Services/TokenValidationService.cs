@@ -41,6 +41,7 @@ public interface ITokenValidationService
     Task<bool> RevokeTokenAsync(Guid tokenId, string userId, CancellationToken cancellationToken = default);
     Task<bool> CheckImageGenerationLimitAsync(string token, CancellationToken cancellationToken = default);
     Task<bool> IncrementImageCountAsync(string token, CancellationToken cancellationToken = default);
+    Task TouchTokenAsync(ApiToken apiToken, CancellationToken cancellationToken = default);
     Task<System.Security.Claims.ClaimsPrincipal?> ValidateJwtTokenAsync(string jwtToken, CancellationToken cancellationToken = default);
 }
 
@@ -100,17 +101,38 @@ public class TokenValidationService : ITokenValidationService
 
     public async Task<ApiToken?> GetTokenAsync(string token, CancellationToken cancellationToken = default)
     {
-        // Get all active tokens and verify against each using constant-time comparison
-        var tokens = await _dbContext.ApiTokens
-            .Where(t => t.IsActive)
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return null;
+        }
+
+        // 1) 先用确定性摘要精确定位（O(1)）。历史 token 没有该列，走下面的回退逻辑。
+        var lookupHash = ComputeLookupHash(token);
+        var candidate = await _dbContext.ApiTokens
+            .FirstOrDefaultAsync(t => t.IsActive && t.TokenLookupHash == lookupHash, cancellationToken);
+
+        if (candidate != null)
+        {
+            // 仍然做一次 PBKDF2 常量时间校验，避免摘要碰撞/数据被篡改
+            return VerifyHash(token, candidate.TokenHash) ? candidate : null;
+        }
+
+        // 2) 回退：迁移前创建的 token（TokenLookupHash 为 null）逐条校验，命中后自动补写摘要
+        var legacyTokens = await _dbContext.ApiTokens
+            .Where(t => t.IsActive && t.TokenLookupHash == null)
             .ToListAsync(cancellationToken);
 
-        foreach (var apiToken in tokens)
+        foreach (var apiToken in legacyTokens)
         {
-            if (VerifyHash(token, apiToken.TokenHash))
+            if (!VerifyHash(token, apiToken.TokenHash))
             {
-                return apiToken;
+                continue;
             }
+
+            apiToken.TokenLookupHash = lookupHash;
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            _logger.LogInformation("已为历史 API token 补写查找摘要: {TokenName}", apiToken.Name);
+            return apiToken;
         }
 
         return null;
@@ -118,19 +140,15 @@ public class TokenValidationService : ITokenValidationService
 
     public async Task<string> CreateTokenAsync(string name, DateTime? expiresAt = null, CancellationToken cancellationToken = default)
     {
-        // Generate a random token
-        var tokenBytes = new byte[32];
-        using (var rng = RandomNumberGenerator.Create())
-        {
-            rng.GetBytes(tokenBytes);
-        }
-        var token = Convert.ToBase64String(tokenBytes);
+        // 生成 URL 安全的随机 token（Base64Url，不含 + / =，可直接放进查询串）
+        var token = GenerateToken();
         var tokenHash = ComputeHash(token);
 
         var apiToken = new ApiToken
         {
             Id = Guid.NewGuid(),
             TokenHash = tokenHash,
+            TokenLookupHash = ComputeLookupHash(token),
             Name = name,
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
@@ -148,13 +166,8 @@ public class TokenValidationService : ITokenValidationService
 
     public async Task<string> CreateUserTokenAsync(string userId, string name, CancellationToken cancellationToken = default)
     {
-        // Generate a random token
-        var tokenBytes = new byte[32];
-        using (var rng = RandomNumberGenerator.Create())
-        {
-            rng.GetBytes(tokenBytes);
-        }
-        var token = Convert.ToBase64String(tokenBytes);
+        // 生成 URL 安全的随机 token（Base64Url，不含 + / =，可直接放进查询串）
+        var token = GenerateToken();
         var tokenHash = ComputeHash(token);
 
         // Calculate expiration based on settings
@@ -165,6 +178,7 @@ public class TokenValidationService : ITokenValidationService
             Id = Guid.NewGuid(),
             UserId = userId,
             TokenHash = tokenHash,
+            TokenLookupHash = ComputeLookupHash(token),
             Name = name,
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
@@ -243,6 +257,21 @@ public class TokenValidationService : ITokenValidationService
     }
 
     /// <summary>
+    /// 节流更新 token 最后使用时间（1 分钟内不重复写库）
+    /// </summary>
+    public async Task TouchTokenAsync(ApiToken apiToken, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        if (apiToken.LastUsedAt.HasValue && now - apiToken.LastUsedAt.Value < TimeSpan.FromMinutes(1))
+        {
+            return;
+        }
+
+        apiToken.LastUsedAt = now;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Resets the daily image count if it's a new day
     /// </summary>
     private static void ResetDailyCountIfNeeded(ApiToken apiToken)
@@ -254,6 +283,28 @@ public class TokenValidationService : ITokenValidationService
             apiToken.LastImageCountReset = today;
         }
     }
+
+    /// <summary>
+    /// 生成 32 字节随机 token 的 Base64Url 形式（无 padding，不含 + / =，可安全用于 URL 查询参数）
+    /// </summary>
+    private static string GenerateToken()
+    {
+        var tokenBytes = new byte[32];
+        RandomNumberGenerator.Fill(tokenBytes);
+        return Base64UrlEncode(tokenBytes);
+    }
+
+    private static string Base64UrlEncode(byte[] bytes) =>
+        Convert.ToBase64String(bytes)
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+
+    /// <summary>
+    /// 确定性摘要（SHA-256 hex），仅用于按 token 定位数据库记录，不替代 PBKDF2 校验
+    /// </summary>
+    private static string ComputeLookupHash(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
     /// <summary>
     /// Computes a secure hash of the token using PBKDF2 with a random salt

@@ -226,9 +226,12 @@ if (keycloakSettings != null && !string.IsNullOrEmpty(keycloakSettings.Authority
     {
         options.ForwardDefaultSelector = context =>
         {
-            var path = context.Request.Path.Value ?? string.Empty;
-            // If request targets MCP endpoints (contains /mcp) prefer ApiToken
-            if (path.EndsWith("/mcp", StringComparison.OrdinalIgnoreCase))
+            // 归一化路径：去掉尾部斜杠，兼容 /mcp、/mcp/、/{category}/mcp、/{category}/mcp/
+            // 以及 MCP 传输可能扩展的子路径（如 /mcp/sse、/mcp/message）
+            var path = (context.Request.Path.Value ?? string.Empty).TrimEnd('/');
+            if (path.Equals("/mcp", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith("/mcp", StringComparison.OrdinalIgnoreCase) ||
+                path.Contains("/mcp/", StringComparison.OrdinalIgnoreCase))
             {
                 return "ApiToken";
             }
@@ -379,10 +382,14 @@ app.UseAuthorization();
 // - /email/mcp : Only email tools
 // - /debug/mcp : Only debug tools (for troubleshooting)
 // - /all/mcp   : All tools
-app.MapMcp("/{toolCategory}/mcp").RequireAuthorization();
-
-// Also map root /mcp for backwards compatibility (uses all tools)
-app.MapMcp("/mcp").RequireHost("*").RequireAuthorization();
+var requireApiToken = builder.Configuration.GetValue($"{AuthenticationSettings.SectionName}:RequireToken", true);
+var mcpCategoryEndpoint = app.MapMcp("/{toolCategory}/mcp");
+var mcpRootEndpoint = app.MapMcp("/mcp").RequireHost("*");
+if (requireApiToken)
+{
+    mcpCategoryEndpoint.RequireAuthorization();
+    mcpRootEndpoint.RequireAuthorization();
+}
 
 // Map Hangfire dashboard (only in development)
 if (app.Environment.IsDevelopment())

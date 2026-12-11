@@ -17,7 +17,7 @@ namespace Verdure.Mcp.Server.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.1")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -136,6 +136,11 @@ namespace Verdure.Mcp.Server.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("token_hash");
 
+                    b.Property<string>("TokenLookupHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_lookup_hash");
+
                     b.Property<string>("UserId")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
@@ -146,6 +151,9 @@ namespace Verdure.Mcp.Server.Migrations
                     b.HasIndex("IsActive");
 
                     b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("TokenLookupHash")
                         .IsUnique();
 
                     b.HasIndex("UserId");
