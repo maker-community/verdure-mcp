@@ -231,3 +231,43 @@ curl -X POST http://localhost:5000/all \
 - ✅ 保持向后兼容性
 
 项目现在具备了更好的灵活性、可扩展性和用户体验!
+
+---
+
+# Blazor WASM 首屏加载优化 (2026-12)
+
+参考 `verdure-mcp-for-xiaozhi` 的首屏体积优化（ICU 子集 / 图片压缩 / 移除 Google Fonts），
+结合本项目由 Kestrel 直接托管 WASM 静态资源（没有 Nginx）的现状，做了一轮首屏优化。
+
+## 改动清单
+
+| 位置 | 改动 | 效果（实测） |
+|------|------|--------------|
+| [Verdure.Mcp.Web.csproj](../src/Verdure.Mcp.Web/Verdure.Mcp.Web.csproj) | 增加 `BlazorIcuDataFileName=icudt_CJK.dat` | 只发布 CJK 子集，不再打包 `icudt_no_CJK` / `icudt_EFIGS`（部署体积 −1.6MB，brotli 后 −470KB） |
+| [Program.cs](../src/Verdure.Mcp.Server/Program.cs) | 新增 `AddResponseCompression`（Brotli → Gzip）+ `UseResponseCompression()` | 此前 wwwroot / `_content` 资源完全未压缩 |
+| [Program.cs](../src/Verdure.Mcp.Server/Program.cs) | `UseStaticFiles` / `MapFallbackToFile` 增加缓存头 | 静态资源 `max-age=86400`；`index.html`、`appsettings.json` 保持 `no-cache` |
+| [index.html](../src/Verdure.Mcp.Web/wwwroot/index.html) | 移除 Google Fonts 外链 | 去掉一个跨域 render-blocking 请求（弱网下 DNS+TLS 常常数秒） |
+| [app.css](../src/Verdure.Mcp.Web/wwwroot/css/app.css) | 字体栈改为系统字体 | 中英文都有回退，不再依赖外链字体 |
+| `wwwroot/alipay.JPG` / `wechat.JPG` | 752×752 / 676×676 → 512×512，quality 90，4:4:4 | 152KB→51KB、146KB→49KB（页面按 240×240 展示，二维码仍清晰） |
+
+## 首屏传输实测（首页，zh-CN，br）
+
+| 资源 | 优化前 | 优化后 |
+|------|--------|--------|
+| index.html | 5.0 KB | 2.4 KB |
+| googleapis 字体样式表 | 跨域请求（阻塞渲染） | 无 |
+| `_content/MudBlazor/MudBlazor.min.css` | 610.9 KB | 98.7 KB |
+| `_content/MudBlazor/MudBlazor.min.js` | 75.4 KB | 22.3 KB |
+| `AuthenticationService.js` | 292.4 KB | 98.3 KB |
+| `css/app.css` | 5.9 KB | 2.1 KB |
+| **静态资源合计** | **≈ 990 KB** | **≈ 224 KB** |
+
+`_framework/*` 由 `UseBlazorFrameworkFiles` 直接返回 SDK 生成的 `.br/.gz`，
+压缩中间件检测到已有 `Content-Encoding` 会自动跳过，不会重复压缩；该目录仍保持 `no-cache`（ETag 条件请求）。
+
+## 注意事项
+
+- `wwwroot/generated-images`、`wwwroot/audios` 等**运行时写入/挂载**的目录仍由 `UseStaticFiles` 提供，因此没有改用 `MapStaticAssets()`（后者只识别构建期清单里的资源，运行时新增文件会 404）。
+- `appsettings.json` 会在容器启动时被挂载替换（见 `docker/entrypoint.sh`），因此保留 `no-cache`，避免浏览器缓存旧配置。
+- 如需进一步压缩体积，可在构建机上安装 `wasm-tools` 工作负载以启用原生链接（可显著减小 `dotnet.native.wasm`），但会明显增加镜像构建时间。
+

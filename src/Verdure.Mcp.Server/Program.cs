@@ -2,12 +2,14 @@ using Hangfire;
 using Hangfire.PostgreSql;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using Scalar.AspNetCore;
+using System.IO.Compression;
 using Verdure.Mcp.Infrastructure.Data;
 using Verdure.Mcp.Infrastructure.Services;
 using Verdure.Mcp.Server.Authentication;
@@ -194,6 +196,26 @@ builder.Services.AddOpenTelemetry()
         .AddHttpClientInstrumentation())
     .WithLogging();
 
+// 响应压缩：Blazor WASM 首屏依赖的静态资源由 UseStaticFiles 直接提供，
+// 此前是未压缩传输（MudBlazor.min.css 610KB、AuthenticationService.js 292KB、MudBlazor.min.js 75KB）。
+// _framework 下的 .br/.gz 预压缩资源会带 Content-Encoding 头，压缩中间件会自动跳过，不会重复压缩。
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    // 补充默认未覆盖的类型：application/wasm 用于 _framework 兜底，image/svg+xml 用于 MudBlazor 图标
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
+    [
+        "application/wasm",
+        "image/svg+xml"
+    ]);
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
+    options.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(options =>
+    options.Level = CompressionLevel.Fastest);
+
 var app = builder.Build();
 
 // Log version information at startup
@@ -239,6 +261,9 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Configure the HTTP request pipeline
+// 压缩中间件必须在任何写入响应体的中间件之前注册
+app.UseResponseCompression();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -248,7 +273,18 @@ if (app.Environment.IsDevelopment())
 
 // Serve Blazor WASM static files
 app.UseBlazorFrameworkFiles();
-app.UseStaticFiles();
+// 首屏体积优化：wwwroot 下的静态资源统一响应压缩（见 AddResponseCompression），
+// 这里再补上缓存策略——除 appsettings.json（运行时可能被挂载替换）外，其余资源允许缓存一天，
+// 省掉重复访问时的条件请求往返；ETag/Last-Modified 仍由静态文件中间件负责，资源更新后浏览器会立即拿到新版本。
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        ctx.Context.Response.Headers.CacheControl = ctx.File.Name.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase)
+            ? "no-cache"
+            : "public,max-age=86400";
+    }
+});
 
 // Ensure generated-images directory exists and serve it
 var imageStorageSettings = builder.Configuration.GetSection(ImageStorageSettings.SectionName).Get<ImageStorageSettings>();
@@ -374,7 +410,11 @@ if (app.Environment.IsDevelopment())
 }
 
 // Fallback to index.html for SPA routing
-app.MapFallbackToFile("index.html");
+// index.html 引用的是未加指纹的资源路径，且会随每次发布变化，因此禁止强缓存，保证升级后立即生效
+app.MapFallbackToFile("index.html", new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache"
+});
 
 app.Logger.LogInformation("Verdure MCP Server started");
 

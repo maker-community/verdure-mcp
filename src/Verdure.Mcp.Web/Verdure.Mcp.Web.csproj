@@ -1,6 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
 
   <PropertyGroup>
+    <!--
+      只发布 CJK 子集 ICU 数据：icudt_CJK.dat 覆盖 en-* / ja / ko / zh-*，
+      正好包含本应用实际使用的 zh-CN 与 en-US 两种语言。
+      不指定该属性时 SDK 会把 icudt_no_CJK / icudt_CJK / icudt_EFIGS 三个子集一并发布
+      （合计约 2.6MB，brotli 后约 690KB），浏览器只会请求其中一个，其余属于无谓的部署体积。
+      指定后只发布真正会被请求的 CJK 子集（brotli 后约 243KB）。
+    -->
+    <BlazorIcuDataFileName>icudt_CJK.dat</BlazorIcuDataFileName>
+
     <Product>Verdure MCP Web</Product>
   </PropertyGroup>
 
