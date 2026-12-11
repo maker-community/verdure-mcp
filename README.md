@@ -465,12 +465,23 @@ String url = "ws://server.com/hub/device?access_token=vtk_你的令牌";
     "DefaultConnection": "Host=localhost;Database=verdure_mcp;Username=postgres;Password=yourpassword"
   },
   
+  "AiChat": {
+    "Provider": "DeepSeek",
+    "DeepSeek": {
+      "Endpoint": "https://api.deepseek.com",
+      "ApiKey": "your-deepseek-api-key",
+      "Model": "deepseek-flash",
+      "Temperature": 1.0,
+      "MaxOutputTokens": 1024
+    }
+  },
+  
   "ImageGeneration": {
     "Provider": "Alibaba",
     "Alibaba": {
       "ApiKey": "your-dashscope-api-key",
       "BaseUrl": "https://dashscope.aliyuncs.com",
-      "Model": "wan2.2-t2i-flash",
+      "Model": "wan2.6-t2i",
       "PromptExtend": true,
       "Watermark": false
     }
@@ -511,6 +522,10 @@ String url = "ws://server.com/hub/device?access_token=vtk_你的令牌";
 ```bash
 # 数据库
 ConnectionStrings__DefaultConnection="Host=postgres;Database=verdure_mcp;..."
+
+# AI 对话（DeepSeek，Responses API）
+AiChat__Provider="DeepSeek"
+AiChat__DeepSeek__ApiKey="你的-deepseek-api-key"
 
 # 生图（默认：阿里云百炼/通义万相）
 ImageGeneration__Provider="Alibaba"

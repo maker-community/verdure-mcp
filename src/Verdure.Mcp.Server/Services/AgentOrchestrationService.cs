@@ -1,26 +1,37 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Options;
 using Verdure.Mcp.Infrastructure.Data;
 using Verdure.Mcp.Domain.Entities;
+using Verdure.Mcp.Server.Settings;
 using System.Text.Json;
+using AiChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
 namespace Verdure.Mcp.Server.Services;
 
 /// <summary>
-/// Simplified implementation of agent orchestration
-/// This version uses predefined responses and can be enhanced with Azure OpenAI later
+/// Simplified implementation of agent orchestration.
+/// 已配置 DeepSeek（IChatClient）时由大模型生成回复，否则回退到内置模板。
 /// </summary>
 public class AgentOrchestrationService : IAgentOrchestrationService
 {
     private readonly McpDbContext _dbContext;
     private readonly ILogger<AgentOrchestrationService> _logger;
+    private readonly DeepSeekChatSettings _chatSettings;
+    private readonly IChatClient? _chatClient;
     private static int _messageCounter = 0;
 
     public AgentOrchestrationService(
         McpDbContext dbContext,
-        ILogger<AgentOrchestrationService> logger)
+        ILogger<AgentOrchestrationService> logger,
+        IOptions<AiChatSettings> aiChatSettings,
+        IServiceProvider serviceProvider)
     {
         _dbContext = dbContext;
         _logger = logger;
+        _chatSettings = aiChatSettings.Value.DeepSeek;
+        // 未配置 AiChat:DeepSeek:ApiKey 时容器里没有 IChatClient，这里按可空方式取
+        _chatClient = serviceProvider.GetService<IChatClient>();
     }
 
     public async Task<AgentResponse> ProcessMessageAsync(
@@ -60,8 +71,8 @@ public class AgentOrchestrationService : IAgentOrchestrationService
             _logger.LogInformation("Selected agent {AgentName} ({AgentId}) to respond", 
                 selectedAgent.Name, selectedAgent.AgentId);
 
-            // Generate response based on agent personality
-            var response = GenerateResponse(message, selectedAgent);
+            // Generate response based on agent personality（有 DeepSeek 时走大模型，否则用模板）
+            var response = await GenerateResponseAsync(selectedAgent, message, chatRoomId, cancellationToken);
 
             _logger.LogInformation("Agent {AgentName} responded with message of length {Length}",
                 selectedAgent.Name, response.Length);
@@ -143,7 +154,112 @@ public class AgentOrchestrationService : IAgentOrchestrationService
         return agents[index];
     }
 
-    private string GenerateResponse(string message, AgentProfile agent)
+    /// <summary>
+    /// 优先调用 DeepSeek 生成回复；未配置或调用失败时回退到内置模板，保证群聊不中断。
+    /// </summary>
+    private async Task<string> GenerateResponseAsync(
+        AgentProfile agent,
+        string message,
+        Guid chatRoomId,
+        CancellationToken cancellationToken)
+    {
+        if (_chatClient is null)
+        {
+            return GenerateFallbackResponse(message, agent);
+        }
+
+        try
+        {
+            var messages = await BuildChatMessagesAsync(agent, message, chatRoomId, cancellationToken);
+            var options = new ChatOptions
+            {
+                Temperature = _chatSettings.Temperature,
+                MaxOutputTokens = _chatSettings.MaxOutputTokens,
+                Reasoning = new ReasoningOptions { Effort = ParseReasoningEffort(_chatSettings.ReasoningEffort) }
+            };
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(_chatSettings.TimeoutSeconds, 10)));
+
+            var response = await _chatClient.GetResponseAsync(messages, options, timeout.Token);
+            var text = response.Text?.Trim();
+
+            if (string.IsNullOrEmpty(text))
+            {
+                _logger.LogWarning("DeepSeek 返回空内容，回退到模板回复");
+                return GenerateFallbackResponse(message, agent);
+            }
+
+            _logger.LogInformation(
+                "DeepSeek 回复成功 - Agent: {AgentName}, Model: {Model}, Length: {Length}",
+                agent.Name, _chatSettings.Model, text.Length);
+
+            return text;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "调用 DeepSeek 失败，回退到模板回复");
+            return GenerateFallbackResponse(message, agent);
+        }
+    }
+
+    private async Task<List<AiChatMessage>> BuildChatMessagesAsync(
+        AgentProfile agent,
+        string message,
+        Guid chatRoomId,
+        CancellationToken cancellationToken)
+    {
+        var messages = new List<AiChatMessage>
+        {
+            new(ChatRole.System, BuildSystemPrompt(agent))
+        };
+
+        var historyCount = Math.Clamp(_chatSettings.HistoryMessageCount, 0, 50);
+        if (historyCount > 0)
+        {
+            var history = await _dbContext.ChatMessages
+                .AsNoTracking()
+                .Where(m => m.ChatRoomId == chatRoomId)
+                .OrderByDescending(m => m.CreatedAt)
+                .Take(historyCount + 1)
+                .ToListAsync(cancellationToken);
+
+            history.Reverse();
+            // 当前这条用户消息此时已经写库，避免重复发给模型
+            if (history.Count > 0 && !history[^1].IsAgent && history[^1].Content == message)
+            {
+                history.RemoveAt(history.Count - 1);
+            }
+
+            foreach (var item in history)
+            {
+                messages.Add(new AiChatMessage(item.IsAgent ? ChatRole.Assistant : ChatRole.User, item.Content));
+            }
+        }
+
+        messages.Add(new AiChatMessage(ChatRole.User, message));
+        return messages;
+    }
+
+    private static ReasoningEffort ParseReasoningEffort(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "low" => ReasoningEffort.Low,
+        "medium" => ReasoningEffort.Medium,
+        "high" => ReasoningEffort.High,
+        "extrahigh" or "extra-high" or "xhigh" => ReasoningEffort.ExtraHigh,
+        _ => ReasoningEffort.None
+    };
+
+    private static string BuildSystemPrompt(AgentProfile agent) =>        $"""
+        {agent.SystemPrompt}
+
+        回复要求：
+        1. 使用中文，语气符合你的性格设定，简短自然（一般不超过 200 字）；
+        2. 如果需要为用户生成图片，请在回复最后单独一行输出：[生图:图片提示词]
+        3. 如果需要为用户播放音乐，请在回复最后单独一行输出：[音乐]
+        """;
+
+    private string GenerateFallbackResponse(string message, AgentProfile agent)
     {
         // Simplified response generation based on agent personality
         // In a full implementation, this would use Azure OpenAI with the agent's system prompt

@@ -5,11 +5,15 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using Microsoft.IdentityModel.Tokens;
 using ModelContextProtocol.AspNetCore;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
+using OpenAI;
+using OpenAI.Responses;
 using Scalar.AspNetCore;
+using System.ClientModel;
 using System.IO.Compression;
 using Verdure.Mcp.Infrastructure.Data;
 using Verdure.Mcp.Infrastructure.Services;
@@ -23,6 +27,9 @@ using Verdure.Mcp.Server.Tools;
 using Verdure.Mcp.Server.Utils;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// 本地私密配置（含 API Key），已在 .gitignore 中忽略，不存在时自动跳过
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
 // Add configuration
 builder.Services.Configure<AzureOpenAISettings>(
@@ -78,6 +85,24 @@ builder.Services.AddScoped<IMcpServiceService, McpServiceService>();
 builder.Services.AddScoped<IImageStorageService, ImageStorageService>();
 
 // Add AI Group Chat services
+// 对话默认走 DeepSeek（Responses API，OpenAI 兼容）；未配置 ApiKey 时 AgentOrchestrationService 回退到内置模板回复
+builder.Services.Configure<AiChatSettings>(
+    builder.Configuration.GetSection(AiChatSettings.SectionName));
+var aiChatSettings = builder.Configuration.GetSection(AiChatSettings.SectionName).Get<AiChatSettings>();
+if (aiChatSettings is not null &&
+    aiChatSettings.Provider.Equals("DeepSeek", StringComparison.OrdinalIgnoreCase) &&
+    !string.IsNullOrWhiteSpace(aiChatSettings.DeepSeek.ApiKey))
+{
+    builder.Services.AddSingleton<IChatClient>(_ =>
+    {
+        var options = new ResponsesClientOptions
+        {
+            Endpoint = new Uri(aiChatSettings.DeepSeek.Endpoint)
+        };
+        var responsesClient = new ResponsesClient(new ApiKeyCredential(aiChatSettings.DeepSeek.ApiKey), options);
+        return responsesClient.AsIChatClient(aiChatSettings.DeepSeek.Model);
+    });
+}
 builder.Services.AddScoped<IAgentOrchestrationService, AgentOrchestrationService>();
 builder.Services.AddScoped<ChatRoomSeeder>();
 

@@ -438,6 +438,10 @@ Keycloak__Audience=verdure-mcp
 ImageGeneration__Provider=Alibaba
 ImageGeneration__Alibaba__ApiKey=xxx
 
+# AI 对话（DeepSeek，Responses API）
+AiChat__Provider=DeepSeek
+AiChat__DeepSeek__ApiKey=xxx
+
 # 可选：切回 Azure OpenAI DALL-E
 AzureOpenAI__Endpoint=https://xxx.openai.azure.com/
 AzureOpenAI__ApiKey=xxx

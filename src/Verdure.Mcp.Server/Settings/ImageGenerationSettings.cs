@@ -26,14 +26,14 @@ public class AlibabaImageSettings
     public string ApiKey { get; set; } = string.Empty;
 
     /// <summary>
-    /// 百炼地域网关。北京地域：https://dashscope.aliyuncs.com
+    /// 百炼地域网关。北京地域：https://dashscope.aliyuncs.com（也可填业务空间域名 https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com）（也可填业务空间域名 https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com）
     /// </summary>
     public string BaseUrl { get; set; } = "https://dashscope.aliyuncs.com";
 
     /// <summary>
-    /// 文生图模型，例如 wan2.2-t2i-flash / wan2.2-t2i-plus
+    /// 文生图模型。wan2.6-t2i（推荐，走新版 messages 协议）、wan2.2-t2i-flash（更快更便宜，走旧版 prompt 协议）
     /// </summary>
-    public string Model { get; set; } = "wan2.2-t2i-flash";
+    public string Model { get; set; } = "wan2.6-t2i";
 
     /// <summary>
     /// 反向提示词（可选）
@@ -58,5 +58,5 @@ public class AlibabaImageSettings
     /// <summary>
     /// 任务状态轮询间隔（秒）
     /// </summary>
-    public int PollIntervalSeconds { get; set; } = 3;
+    public int PollIntervalSeconds { get; set; } = 5;
 }

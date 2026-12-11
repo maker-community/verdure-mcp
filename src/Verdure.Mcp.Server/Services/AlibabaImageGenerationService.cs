@@ -10,12 +10,17 @@ namespace Verdure.Mcp.Server.Services;
 
 /// <summary>
 /// 阿里云百炼（DashScope / 通义万相）文生图实现。
-/// 百炼文生图只支持异步调用：先提交任务拿到 task_id，再轮询任务状态获取图片 URL（有效期约 24 小时），
+/// 百炼文生图只支持异步调用：先提交任务拿到 task_id，再轮询任务状态获取图片 URL（有效期 24 小时），
 /// 因此这里会下载图片并转成 base64，复用上层现有的图片存储流程。
+/// 百炼存在两套协议（见 text-to-image-v2-api-reference）：
+///   - wan2.6：/api/v1/services/aigc/image-generation/generation，body 为 input.messages[]，结果为 output.choices[].message.content[].image
+///   - wan2.5 及以下：/api/v1/services/aigc/text2image/image-synthesis，body 为 input.prompt，结果为 output.results[].url
 /// </summary>
 public class AlibabaImageGenerationService : IImageGenerationService
 {
-    private const string SubmitPath = "/api/v1/services/aigc/text2image/image-synthesis";
+    private const string LegacySubmitPath = "/api/v1/services/aigc/text2image/image-synthesis";
+    private const string Wan26SubmitPath = "/api/v1/services/aigc/image-generation/generation";
+    private const string TaskPath = "/api/v1/tasks/{0}";
 
     private static readonly JsonSerializerOptions RequestJsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -35,6 +40,17 @@ public class AlibabaImageGenerationService : IImageGenerationService
         _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
+
+    /// <summary>
+    /// wan2.6 使用新版 messages 协议，wan2.5 及以下使用旧版 prompt 协议
+    /// </summary>
+    private bool IsWan26 => _settings.Model.StartsWith("wan2.6", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// wan2.5/wan2.6 对总像素面积有约束，使用文档推荐分辨率；wan2.2 及以下单边 [512,1440] 约束较宽
+    /// </summary>
+    private bool UsesModernResolutions =>
+        IsWan26 || _settings.Model.StartsWith("wan2.5", StringComparison.OrdinalIgnoreCase);
 
     public async Task<ImageGenerationResult> GenerateImageAsync(
         string prompt,
@@ -93,29 +109,57 @@ public class AlibabaImageGenerationService : IImageGenerationService
         string size,
         CancellationToken cancellationToken)
     {
-        var payload = new
-        {
-            model = _settings.Model,
-            input = new
-            {
-                prompt,
-                negative_prompt = string.IsNullOrWhiteSpace(_settings.NegativePrompt) ? null : _settings.NegativePrompt
-            },
-            parameters = new
-            {
-                size,
-                n = 1,
-                prompt_extend = _settings.PromptExtend,
-                watermark = _settings.Watermark
-            }
-        };
+        var negativePrompt = string.IsNullOrWhiteSpace(_settings.NegativePrompt) ? null : _settings.NegativePrompt;
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, BuildUrl(SubmitPath))
+        object payload = IsWan26
+            ? new
+            {
+                model = _settings.Model,
+                input = new
+                {
+                    // 新版协议：仅支持单轮对话，content 里只放一个 text
+                    messages = new[]
+                    {
+                        new
+                        {
+                            role = "user",
+                            content = new[] { new { text = prompt } }
+                        }
+                    }
+                },
+                parameters = new
+                {
+                    negative_prompt = negativePrompt,
+                    size,
+                    n = 1,
+                    prompt_extend = _settings.PromptExtend,
+                    watermark = _settings.Watermark
+                }
+            }
+            : new
+            {
+                model = _settings.Model,
+                input = new
+                {
+                    prompt,
+                    negative_prompt = negativePrompt
+                },
+                parameters = new
+                {
+                    size,
+                    n = 1,
+                    prompt_extend = _settings.PromptExtend,
+                    watermark = _settings.Watermark
+                }
+            };
+
+        var submitPath = IsWan26 ? Wan26SubmitPath : LegacySubmitPath;
+        using var request = new HttpRequestMessage(HttpMethod.Post, BuildUrl(submitPath))
         {
             Content = JsonContent.Create(payload, options: RequestJsonOptions)
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.ApiKey);
-        // 百炼文生图仅支持异步调用，必须显式声明
+        // 百炼文生图仅支持异步调用，缺少该头会报 "current user api does not support synchronous calls"
         request.Headers.TryAddWithoutValidation("X-DashScope-Async", "enable");
 
         using var response = await client.SendAsync(request, cancellationToken);
@@ -149,7 +193,7 @@ public class AlibabaImageGenerationService : IImageGenerationService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, BuildUrl($"/api/v1/tasks/{taskId}"));
+            using var request = new HttpRequestMessage(HttpMethod.Get, BuildUrl(string.Format(TaskPath, taskId)));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.ApiKey);
 
             using var response = await client.SendAsync(request, cancellationToken);
@@ -166,23 +210,16 @@ public class AlibabaImageGenerationService : IImageGenerationService
             switch (status)
             {
                 case "SUCCEEDED":
-                    if (output.TryGetProperty("results", out var results) &&
-                        results.ValueKind == JsonValueKind.Array &&
-                        results.GetArrayLength() > 0 &&
-                        results[0].TryGetProperty("url", out var urlElement) &&
-                        urlElement.GetString() is { Length: > 0 } url)
-                    {
-                        return url;
-                    }
-
-                    throw new InvalidOperationException($"生图任务成功但未返回图片地址: {body}");
+                    return ExtractImageUrl(output) ?? throw new InvalidOperationException($"生图任务成功但未返回图片地址: {body}");
 
                 case "FAILED":
                 case "CANCELED":
                 case "UNKNOWN":
                 {
-                    var code = output.TryGetProperty("code", out var codeElement) ? codeElement.GetString() : null;
-                    var message = output.TryGetProperty("message", out var messageElement) ? messageElement.GetString() : null;
+                    // 任务级错误码可能在 output 里，也可能在根节点
+                    var root = document.RootElement;
+                    var code = ReadString(output, "code") ?? ReadString(root, "code");
+                    var message = ReadString(output, "message") ?? ReadString(root, "message");
                     throw new InvalidOperationException($"生图任务失败 ({status}, {code}): {message ?? body}");
                 }
             }
@@ -197,15 +234,81 @@ public class AlibabaImageGenerationService : IImageGenerationService
         }
     }
 
+    /// <summary>
+    /// 兼容两套结果结构：
+    /// wan2.6 -> output.choices[].message.content[].image；wan2.5 及以下 -> output.results[].url
+    /// </summary>
+    private static string? ExtractImageUrl(JsonElement output)
+    {
+        if (output.TryGetProperty("results", out var results) &&
+            results.ValueKind == JsonValueKind.Array &&
+            results.GetArrayLength() > 0 &&
+            ReadString(results[0], "url") is { Length: > 0 } legacyUrl)
+        {
+            return legacyUrl;
+        }
+
+        if (output.TryGetProperty("choices", out var choices) &&
+            choices.ValueKind == JsonValueKind.Array &&
+            choices.GetArrayLength() > 0 &&
+            choices[0].TryGetProperty("message", out var message) &&
+            message.TryGetProperty("content", out var content) &&
+            content.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in content.EnumerateArray())
+            {
+                if (ReadString(item, "image") is { Length: > 0 } imageUrl)
+                {
+                    return imageUrl;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ReadString(JsonElement element, string propertyName) =>
+        element.ValueKind == JsonValueKind.Object &&
+        element.TryGetProperty(propertyName, out var value) &&
+        value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
     private string BuildUrl(string path) => $"{_settings.BaseUrl.TrimEnd('/')}{path}";
 
     /// <summary>
-    /// 百炼尺寸使用 1024*1024 形式；把上层（DALL-E 风格）的尺寸映射到百炼支持的常见比例。
+    /// 把上层（DALL-E 风格）的尺寸换算成百炼文档推荐的分辨率，避免触发像素面积/单边约束报错。
     /// </summary>
-    private static string NormalizeSize(string? size) => size?.Trim().ToLowerInvariant() switch
+    private string NormalizeSize(string? size)
     {
-        "1792x1024" or "1280x720" or "1280*720" => "1280*720",
-        "1024x1792" or "720x1280" or "720*1280" => "720*1280",
-        _ => "1024*1024"
-    };
+        var (width, height) = ParseSize(size);
+        if (width <= 0 || height <= 0)
+        {
+            return UsesModernResolutions ? "1280*1280" : "1024*1024";
+        }
+
+        if (width == height)
+        {
+            return UsesModernResolutions ? "1280*1280" : "1024*1024";
+        }
+
+        return width > height
+            ? (UsesModernResolutions ? "1696*960" : "1280*720")
+            : (UsesModernResolutions ? "960*1696" : "720*1280");
+    }
+
+    private static (int Width, int Height) ParseSize(string? size)
+    {
+        if (string.IsNullOrWhiteSpace(size))
+        {
+            return (0, 0);
+        }
+
+        var parts = size.Trim().ToLowerInvariant().Split('x', '*');
+        return parts.Length == 2 &&
+               int.TryParse(parts[0], out var width) &&
+               int.TryParse(parts[1], out var height)
+            ? (width, height)
+            : (0, 0);
+    }
 }

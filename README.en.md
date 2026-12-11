@@ -465,12 +465,23 @@ For production deployments, integrate with Keycloak for enterprise SSO:
     "DefaultConnection": "Host=localhost;Database=verdure_mcp;Username=postgres;Password=yourpassword"
   },
   
+  "AiChat": {
+    "Provider": "DeepSeek",
+    "DeepSeek": {
+      "Endpoint": "https://api.deepseek.com",
+      "ApiKey": "your-deepseek-api-key",
+      "Model": "deepseek-flash",
+      "Temperature": 1.0,
+      "MaxOutputTokens": 1024
+    }
+  },
+  
   "ImageGeneration": {
     "Provider": "Alibaba",
     "Alibaba": {
       "ApiKey": "your-dashscope-api-key",
       "BaseUrl": "https://dashscope.aliyuncs.com",
-      "Model": "wan2.2-t2i-flash",
+      "Model": "wan2.6-t2i",
       "PromptExtend": true,
       "Watermark": false
     }
@@ -511,6 +522,10 @@ For production deployments, integrate with Keycloak for enterprise SSO:
 ```bash
 # Database
 ConnectionStrings__DefaultConnection="Host=postgres;Database=verdure_mcp;..."
+
+# AI chat (DeepSeek, Responses API)
+AiChat__Provider="DeepSeek"
+AiChat__DeepSeek__ApiKey="your-deepseek-api-key"
 
 # Image generation (default: Alibaba Cloud Model Studio)
 ImageGeneration__Provider="Alibaba"
