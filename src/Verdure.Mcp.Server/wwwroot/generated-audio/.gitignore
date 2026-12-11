@@ -1,0 +1,9 @@
+# 忽略所有生成的音频文件（TTS 合成结果等）
+*.ogg
+*.mp3
+*.wav
+*.pcm
+*.opus
+
+# 但保留 README.md
+!README.md

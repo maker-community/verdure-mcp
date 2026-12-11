@@ -176,7 +176,7 @@
     <value>AI 图片生成</value>
   </data>
   <data name="Index_AIImageGenerationDesc" xml:space="preserve">
-    <value>集成 Azure OpenAI DALL-E，支持多种尺寸和风格的高质量图片生成</value>
+  <value>集成阿里云百炼（通义万相）文生图，也支持切换回 Azure OpenAI DALL-E，可生成多种尺寸与风格的高质量图片</value>
   </data>
   <data name="Index_EmailService" xml:space="preserve">
     <value>邮件服务</value>
