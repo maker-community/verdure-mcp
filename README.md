@@ -55,7 +55,7 @@
 - Bearer Token 身份验证
 
 ### 🎨 **AI 驱动的工具**
-- **图像生成**：Azure OpenAI DALL-E 集成，支持自定义参数
+- **图像生成**：阿里云百炼（通义万相）文生图，可切换回 Azure OpenAI DALL-E，支持自定义参数
 - **邮件通知**：通过 SMTP 发送生成的内容
 - **音乐/音频播放**：触发连接设备的音频播放
 - **调试工具**：请求检查和头部分析
@@ -97,7 +97,8 @@
 
 - **.NET 10.0 SDK** 或更高版本
 - **PostgreSQL** 数据库
-- **Azure OpenAI** 资源和 DALL-E 部署（可选，用于图像生成）
+- **阿里云百炼（DashScope）API Key**（默认用于图像生成）
+- **Azure OpenAI** 资源和 DALL-E 部署（可选，`ImageGeneration:Provider=Azure` 时使用）
 - **Keycloak** 服务器（可选，用于生产环境身份验证）
 
 ### 安装步骤
@@ -118,9 +119,11 @@
    更新 [appsettings.json](src/Verdure.Mcp.Server/appsettings.json) 或使用用户机密：
    ```bash
    cd src/Verdure.Mcp.Server
-   dotnet user-secrets set "AzureOpenAI:ApiKey" "你的-api-密钥"
+   dotnet user-secrets set "ImageGeneration:Alibaba:ApiKey" "你的百炼-api-密钥"
    dotnet user-secrets set "ConnectionStrings:DefaultConnection" "你的连接字符串"
    ```
+   
+   > 默认生图走阿里云百炼（通义万相）。如需改回 Azure OpenAI，设置 `ImageGeneration:Provider` 为 `Azure` 并配置 `AzureOpenAI` 节。
 
 4. **运行数据库迁移**
    ```bash
@@ -196,7 +199,7 @@ src/
 | **数据库** | PostgreSQL, Entity Framework Core |
 | **身份验证** | Keycloak, JWT Bearer Tokens |
 | **后台作业** | Hangfire |
-| **AI 服务** | Azure OpenAI (DALL-E 3) |
+| **AI 服务** | 阿里云百炼（通义万相 文生图）、Azure OpenAI (DALL-E 3)（可切换） |
 | **邮件** | MailKit/SMTP |
 | **容器化** | Docker, Docker Compose |
 
@@ -220,7 +223,7 @@ src/
 
 #### 1️⃣ **generate_image** - AI 图像生成
 
-使用 Azure OpenAI DALL-E 3 生成高质量图像。
+使用阿里云百炼（通义万相）文生图生成高质量图像；`ImageGeneration:Provider=Azure` 时改用 Azure OpenAI DALL-E 3。
 
 **参数：**
 - `prompt`（必需，字符串）：图像描述文本
@@ -462,7 +465,19 @@ String url = "ws://server.com/hub/device?access_token=vtk_你的令牌";
     "DefaultConnection": "Host=localhost;Database=verdure_mcp;Username=postgres;Password=yourpassword"
   },
   
+  "ImageGeneration": {
+    "Provider": "Alibaba",
+    "Alibaba": {
+      "ApiKey": "your-dashscope-api-key",
+      "BaseUrl": "https://dashscope.aliyuncs.com",
+      "Model": "wan2.2-t2i-flash",
+      "PromptExtend": true,
+      "Watermark": false
+    }
+  },
+  
   "AzureOpenAI": {
+    "_comment": "仅在 ImageGeneration:Provider = Azure 时使用",
     "Endpoint": "https://your-resource.openai.azure.com/",
     "ApiKey": "your-api-key",
     "DeploymentName": "dall-e-3",
@@ -497,9 +512,14 @@ String url = "ws://server.com/hub/device?access_token=vtk_你的令牌";
 # 数据库
 ConnectionStrings__DefaultConnection="Host=postgres;Database=verdure_mcp;..."
 
-# Azure OpenAI
-AzureOpenAI__ApiKey="你的安全-api-密钥"
-AzureOpenAI__Endpoint="https://your-resource.openai.azure.com/"
+# 生图（默认：阿里云百炼/通义万相）
+ImageGeneration__Provider="Alibaba"
+ImageGeneration__Alibaba__ApiKey="你的百炼-api-密钥"
+
+# 可选：切回 Azure OpenAI DALL-E
+# ImageGeneration__Provider="Azure"
+# AzureOpenAI__ApiKey="你的安全-api-密钥"
+# AzureOpenAI__Endpoint="https://your-resource.openai.azure.com/"
 
 # 邮件
 Email__SmtpPassword="你的安全-smtp-密码"
@@ -542,7 +562,7 @@ docker build -t verdure-mcp:latest -f docker/Dockerfile .
 docker run -d \
   -p 5000:8080 \
   -e ConnectionStrings__DefaultConnection="Host=postgres;..." \
-  -e AzureOpenAI__ApiKey="your-key" \
+  -e ImageGeneration__Alibaba__ApiKey="your-dashscope-key" \
   --name verdure-mcp \
   verdure-mcp:latest
 ```

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using ModelContextProtocol.AspNetCore;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using Scalar.AspNetCore;
@@ -57,7 +58,20 @@ builder.Services.AddHangfireServer();
 builder.Services.AddHttpContextAccessor();
 
 // Add infrastructure services
-builder.Services.AddScoped<IImageGenerationService, ImageGenerationService>();
+// 生图服务：默认走阿里云百炼（通义万相），可通过 ImageGeneration:Provider=Azure 切回 Azure OpenAI
+builder.Services.Configure<ImageGenerationSettings>(
+    builder.Configuration.GetSection(ImageGenerationSettings.SectionName));
+builder.Services.AddHttpClient();
+
+var imageGenerationProvider = builder.Configuration[$"{ImageGenerationSettings.SectionName}:Provider"] ?? "Alibaba";
+if (string.Equals(imageGenerationProvider, "Azure", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IImageGenerationService, ImageGenerationService>();
+}
+else
+{
+    builder.Services.AddScoped<IImageGenerationService, AlibabaImageGenerationService>();
+}
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<ITokenValidationService, TokenValidationService>();
 builder.Services.AddScoped<IMcpServiceService, McpServiceService>();
@@ -87,6 +101,11 @@ builder.Services.AddScoped<ChatMessageBackgroundJob>();
 builder.Services.AddMcpServer()
     .WithHttpTransport(options =>
     {
+        // MCP C# SDK 2.x 把 Streamable HTTP 的默认会话模式改成 Stateless（2026-07-28 协议修订取消了 Mcp-Session-Id）。
+        // 显式保持原有行为：走 initialize 握手的客户端依旧拿到真正的会话（Mcp-Session-Id + GET/DELETE），
+        // 使用新协议修订的客户端则在同一端点上走无状态，避免升级后现有客户端行为发生变化。
+        options.SessionMode = HttpServerSessionMode.StatefulForInitializeClients;
+
         // Configure per-session options to filter tools based on route
         options.ConfigureSessionOptions = async (httpContext, mcpOptions, cancellationToken) =>
         {

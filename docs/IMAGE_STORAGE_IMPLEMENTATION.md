@@ -2,7 +2,10 @@
 
 ## 功能说明
 
-本次更新实现了将 DALL-E 生成的图片保存到服务器本地文件系统，并返回可访问的 URL，而不是返回 base64 数据。
+本次更新实现了将 AI 生成的图片保存到服务器本地文件系统，并返回可访问的 URL，而不是返回 base64 数据。
+
+> 生图来源：默认使用阿里云百炼（DashScope / 通义万相）文生图接口，通过 `ImageGeneration:Provider` 可切换回 Azure OpenAI DALL-E。
+> 图片入库时使用 SkiaSharp 将 PNG 转成 JPEG（质量 85）用于推送设备。
 
 ## 主要改动
 
@@ -55,7 +58,7 @@ $env:ImageStorage__RetentionDays="7"
 ### 同步模式（无用户信息）
 
 1. 用户调用 `generate_image` 工具，不传递 `X-User-Email` 和 `X-User-Id` 请求头
-2. 系统同步调用 DALL-E API 生成图片（返回 base64）
+2. 系统调用配置的生图服务生成图片（默认阿里云百炼，返回图片 URL 后下载为 base64）
 3. 将 base64 图片保存到 `wwwroot/generated-images/{taskId}.png`
 4. 生成可访问的 URL: `{BaseUrl}/generated-images/{taskId}.png`
 5. 返回响应，**只包含 URL**，不包含 base64 数据
