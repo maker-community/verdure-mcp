@@ -84,6 +84,28 @@ builder.Services.AddScoped<ITokenValidationService, TokenValidationService>();
 builder.Services.AddScoped<IMcpServiceService, McpServiceService>();
 builder.Services.AddScoped<IImageStorageService, ImageStorageService>();
 
+// 语音合成（TTS）：提供方可切换（DeepSeek / AzureSpeech / None），输出格式由 Tts:OutputFormat 决定
+builder.Services.Configure<TtsSettings>(builder.Configuration.GetSection(TtsSettings.SectionName));
+builder.Services.Configure<AudioStorageSettings>(builder.Configuration.GetSection(AudioStorageSettings.SectionName));
+
+var ttsProvider = builder.Configuration[$"{TtsSettings.SectionName}:Provider"] ?? "DeepSeek";
+if (ttsProvider.Equals("None", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<ITtsProvider, DisabledTtsProvider>();
+}
+else if (ttsProvider.Equals("AzureSpeech", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<ITtsProvider, AzureSpeechTtsProvider>();
+}
+else
+{
+    builder.Services.AddScoped<ITtsProvider, DeepSeekTtsProvider>();
+}
+
+builder.Services.AddSingleton<IAudioTranscoder, FfmpegAudioTranscoder>();
+builder.Services.AddScoped<ITtsService, TtsService>();
+builder.Services.AddScoped<IAudioStorageService, AudioStorageService>();
+
 // Add AI Group Chat services
 // 对话默认走 DeepSeek（Responses API，OpenAI 兼容）；未配置 ApiKey 时 AgentOrchestrationService 回退到内置模板回复
 builder.Services.Configure<AiChatSettings>(

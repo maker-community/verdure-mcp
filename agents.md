@@ -55,11 +55,12 @@ https://github.com/maker-community/esp-signalr-example/tree/main/signalr-server
 ### 2. MCP 工具集
 **位置：** [src/Verdure.Mcp.Server/Tools/](src/Verdure.Mcp.Server/Tools/)
 
-**已实现的 4 个工具：**
+**已实现的 5 个工具：**
 1. **GenerateImageTool** - 阿里云百炼（通义万相）文生图，可通过配置切回 Azure OpenAI DALL-E（支持异步任务队列）
 2. **EmailTool** - SMTP 邮件发送
 3. **MusicTool** - 随机音频推送到用户设备
-4. **DebugTool** - 请求调试与 Header 检查
+4. **TextToSpeechTool** - 文本转语音（提供方可在 DeepSeek / Azure Speech 间切换，格式可配置，ffmpeg 转码）
+5. **DebugTool** - 请求调试与 Header 检查
 
 **后台任务：**
 - `ImageGenerationBackgroundJob` - 异步图像生成（Hangfire）
@@ -441,6 +442,11 @@ ImageGeneration__Alibaba__ApiKey=xxx
 # AI 对话（DeepSeek，Responses API）
 AiChat__Provider=DeepSeek
 AiChat__DeepSeek__ApiKey=xxx
+
+# 语音合成（TTS，默认 DeepSeek，可复用上面的 Key）
+Tts__Provider=DeepSeek
+Tts__OutputFormat=ogg
+AudioStorage__BaseUrl=https://mcp.verdure-hiro.cn
 
 # 可选：切回 Azure OpenAI DALL-E
 AzureOpenAI__Endpoint=https://xxx.openai.azure.com/

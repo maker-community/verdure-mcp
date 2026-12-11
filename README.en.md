@@ -487,6 +487,25 @@ For production deployments, integrate with Keycloak for enterprise SSO:
     }
   },
   
+  "Tts": {
+    "Provider": "DeepSeek",
+    "OutputFormat": "ogg",
+    "DeepSeek": {
+      "ApiKey": "your-deepseek-api-key",
+      "VoiceId": "stella"
+    },
+    "AzureSpeech": {
+      "SubscriptionKey": "",
+      "Region": "eastus",
+      "VoiceName": "zh-CN-XiaoxiaoNeural"
+    }
+  },
+  
+  "AudioStorage": {
+    "StoragePath": "generated-audio",
+    "BaseUrl": "https://your-domain.com"
+  },
+  
   "AzureOpenAI": {
     "_comment": "Only used when ImageGeneration:Provider = Azure",
     "Endpoint": "https://your-resource.openai.azure.com/",
@@ -526,6 +545,13 @@ ConnectionStrings__DefaultConnection="Host=postgres;Database=verdure_mcp;..."
 # AI chat (DeepSeek, Responses API)
 AiChat__Provider="DeepSeek"
 AiChat__DeepSeek__ApiKey="your-deepseek-api-key"
+
+# TTS (default: DeepSeek; falls back to AiChat__DeepSeek__ApiKey when empty)
+Tts__Provider="DeepSeek"
+Tts__OutputFormat="ogg"
+
+# Base URL for generated audio files
+AudioStorage__BaseUrl="https://your-domain.com"
 
 # Image generation (default: Alibaba Cloud Model Studio)
 ImageGeneration__Provider="Alibaba"

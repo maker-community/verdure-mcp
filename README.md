@@ -217,6 +217,7 @@ src/
 | `/image/mcp` | 仅图像生成 | AI 图像工作流 |
 | `/email/mcp` | 仅邮件工具 | 通知系统 |
 | `/music/mcp` | 音乐/音频工具 | 物联网音频控制 |
+| `/voice/mcp` | 语音合成工具 | 文本转语音（TTS） |
 | `/debug/mcp` | 调试工具 | 开发和测试 |
 
 ### 🔨 工具目录
@@ -292,7 +293,21 @@ src/
 
 **用途：** 在带扬声器模块的 ESP32 设备上触发音频播放。
 
-#### 5️⃣ **debug_headers** - 检查请求头
+#### 5️⃣ **text_to_speech** - 语音合成（TTS）
+
+把文本合成为语音并返回可播放的 URL，可选直接推送到用户设备（`action=audio`，需要 `X-User-Id`）。
+
+- 提供方可切换：`Tts:Provider` = `DeepSeek`（默认，官方 `/v1/tools/tts`）/ `AzureSpeech` / `None`
+- 输出格式可配置：`Tts:OutputFormat` = `ogg`（默认，Opus/48kHz，与 `wwwroot/audios` 一致）/ `mp3` / `wav`
+- 提供方原生格式（DeepSeek=wav、Azure=mp3）与目标格式不一致时，用 **ffmpeg** 转码（Docker 镜像已内置）
+
+**参数：**
+- `text`（必需，字符串）：要朗读的文本
+- `voice`（可选）：DeepSeek 为 `stella`/`tide`；Azure 为 `zh-CN-XiaoxiaoNeural` 等
+- `format`（可选）：`wav` / `mp3` / `ogg`
+- `pushToDevice`（可选，布尔）：是否推送到用户设备（需要 `X-User-Id` 请求头）
+
+#### 6️⃣ **debug_headers** - 检查请求头
 
 调试工具，用于查看服务器接收到的所有 HTTP 头。
 
@@ -487,6 +502,25 @@ String url = "ws://server.com/hub/device?access_token=vtk_你的令牌";
     }
   },
   
+  "Tts": {
+    "Provider": "DeepSeek",
+    "OutputFormat": "ogg",
+    "DeepSeek": {
+      "ApiKey": "your-deepseek-api-key",
+      "VoiceId": "stella"
+    },
+    "AzureSpeech": {
+      "SubscriptionKey": "",
+      "Region": "eastus",
+      "VoiceName": "zh-CN-XiaoxiaoNeural"
+    }
+  },
+  
+  "AudioStorage": {
+    "StoragePath": "generated-audio",
+    "BaseUrl": "https://your-domain.com"
+  },
+  
   "AzureOpenAI": {
     "_comment": "仅在 ImageGeneration:Provider = Azure 时使用",
     "Endpoint": "https://your-resource.openai.azure.com/",
@@ -526,6 +560,13 @@ ConnectionStrings__DefaultConnection="Host=postgres;Database=verdure_mcp;..."
 # AI 对话（DeepSeek，Responses API）
 AiChat__Provider="DeepSeek"
 AiChat__DeepSeek__ApiKey="你的-deepseek-api-key"
+
+# 语音合成（TTS，默认 DeepSeek，未填 Key 时复用 AiChat__DeepSeek__ApiKey）
+Tts__Provider="DeepSeek"
+Tts__OutputFormat="ogg"
+
+# 生成音频的访问地址（设备端拿到的 URL 前缀）
+AudioStorage__BaseUrl="https://your-domain.com"
 
 # 生图（默认：阿里云百炼/通义万相）
 ImageGeneration__Provider="Alibaba"

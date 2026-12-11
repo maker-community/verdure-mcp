@@ -13,7 +13,8 @@ EXPOSE 8080
 # - gzip: for Gzip compression (.gz files)
 # - icu-libs: for globalization support (.NET requires ICU)
 # - tzdata: for timezone support
-RUN apk add --no-cache curl brotli gzip icu-libs tzdata
+# - ffmpeg: TTS 音频转码（DeepSeek 输出 wav -> 设备端 ogg/opus）
+RUN apk add --no-cache curl brotli gzip icu-libs tzdata ffmpeg
 
 # Stage 2: Build image
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
