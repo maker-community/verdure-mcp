@@ -35,6 +35,7 @@ public interface IAudioSynthesisService
 public class AudioSynthesisService : IAudioSynthesisService
 {
     private readonly AzureSpeechSettings _settings;
+    private readonly ITtsService _ttsService;
     private readonly ILogger<AudioSynthesisService> _logger;
 
     private const int MaxSpeechSeconds = 30;
@@ -94,10 +95,36 @@ public class AudioSynthesisService : IAudioSynthesisService
 
     public AudioSynthesisService(
         IOptions<AzureSpeechSettings> settings,
+        ITtsService ttsService,
         ILogger<AudioSynthesisService> logger)
     {
         _settings = settings.Value;
+        _ttsService = ttsService;
         _logger = logger;
+    }
+
+    /// <summary>
+    /// 把 AgentProfile.VoiceName 映射为当前提供方的音色：
+    /// DeepSeek 只认 stella/tide，Azure 系列发音人名交给提供方自身处理
+    /// </summary>
+    private string? ResolveTtsVoiceId(string? voiceName)
+    {
+        if (string.IsNullOrWhiteSpace(voiceName))
+        {
+            return null;
+        }
+
+        if (!string.Equals(_ttsService.ProviderName, "DeepSeek", StringComparison.OrdinalIgnoreCase))
+        {
+            return voiceName;
+        }
+
+        return voiceName.Trim().ToLowerInvariant() switch
+        {
+            "stella" or "tide" => voiceName.Trim(),
+            "male" or "man" => "tide",
+            _ => null
+        };
     }
 
     public async Task<AudioSynthesisResult> SynthesizeOggAsync(
@@ -117,6 +144,31 @@ public class AudioSynthesisService : IAudioSynthesisService
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            // 优先使用可切换的 TTS 提供方（DeepSeek / AzureSpeech REST）；
+            // 未配置（None）或合成失败时回退到 Azure Speech SDK 直连实现
+            if (!string.Equals(_ttsService.ProviderName, "None", StringComparison.OrdinalIgnoreCase))
+            {
+                var ttsResult = await _ttsService.SynthesizeAsync(
+                    text,
+                    ResolveTtsVoiceId(voiceName),
+                    "ogg",
+                    cancellationToken);
+
+                if (ttsResult.Success && ttsResult.Audio is { Length: > 0 })
+                {
+                    return new AudioSynthesisResult
+                    {
+                        Success = true,
+                        AudioBytes = ttsResult.Audio
+                    };
+                }
+
+                _logger.LogWarning(
+                    "TTS provider {Provider} failed: {Error}; falling back to Azure Speech SDK",
+                    _ttsService.ProviderName,
+                    ttsResult.ErrorMessage);
+            }
 
             if (string.IsNullOrWhiteSpace(_settings.SubscriptionKey) || string.IsNullOrWhiteSpace(_settings.Region))
             {
