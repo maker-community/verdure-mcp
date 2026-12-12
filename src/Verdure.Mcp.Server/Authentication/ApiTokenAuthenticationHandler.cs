@@ -55,10 +55,16 @@ public class ApiTokenAuthenticationHandler : AuthenticationHandler<Authenticatio
                 return AuthenticateResult.Fail("API token expired");
             }
 
+            // MCP 状态化会话要求认证用户必须带 NameIdentifier/sub 声明（非空）。
+            // 无归属用户的 token（如管理员在开发端点直接创建）回退到 token Id，保证会话标识稳定非空。
+            var identityValue = string.IsNullOrWhiteSpace(apiToken.UserId)
+                ? apiToken.Id.ToString()
+                : apiToken.UserId;
+
             var claims = new List<Claim>
             {
-                new Claim(ClaimTypes.NameIdentifier, apiToken.UserId ?? string.Empty),
-                new Claim("sub", apiToken.UserId ?? string.Empty),
+                new Claim(ClaimTypes.NameIdentifier, identityValue),
+                new Claim("sub", identityValue),
                 new Claim("token_name", apiToken.Name ?? string.Empty),
                 new Claim("auth_type", "apitoken")
             };
