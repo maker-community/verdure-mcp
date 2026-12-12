@@ -2,6 +2,7 @@ using Hangfire;
 using Hangfire.PostgreSql;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,7 @@ using OpenAI.Responses;
 using Scalar.AspNetCore;
 using System.ClientModel;
 using System.IO.Compression;
+using System.Threading.RateLimiting;
 using Verdure.Mcp.Infrastructure.Data;
 using Verdure.Mcp.Infrastructure.Services;
 using Verdure.Mcp.Server.Authentication;
@@ -347,6 +349,31 @@ builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
 builder.Services.Configure<GzipCompressionProviderOptions>(options =>
     options.Level = CompressionLevel.Fastest);
 
+// MCP 调用频率限制：每个 token/用户每分钟最多 N 次请求。
+// 每次工具调用都可能触发按量计费的外部 API（大模型、生图、TTS），
+// 没有限流时客户端重试/循环会无限放大成本。
+var mcpRateLimitPermits = builder.Configuration.GetValue("RateLimit:McpPermitPerMinute", 60);
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    {
+        if (!IsMcpRequest(context.Request))
+        {
+            return RateLimitPartition.GetNoLimiter("non-mcp");
+        }
+
+        var partitionKey = ResolveRateLimitKey(context);
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = mcpRateLimitPermits,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+        });
+    });
+});
+
 var app = builder.Build();
 
 // Log version information at startup
@@ -397,6 +424,9 @@ using (var scope = app.Services.CreateScope())
 // Configure the HTTP request pipeline
 // 压缩中间件必须在任何写入响应体的中间件之前注册
 app.UseResponseCompression();
+
+// 限流放在静态资源之后、鉴权之前：MCP 分区按令牌/用户/IP 计算，不依赖认证结果
+app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {
@@ -456,7 +486,6 @@ if (requireApiToken)
     mcpRootEndpoint.RequireAuthorization();
 }
 
-// Map Hangfire dashboard (only in development)
 if (app.Environment.IsDevelopment())
 {
     app.MapHangfireDashboard("/hangfire");
@@ -557,6 +586,51 @@ app.MapFallbackToFile("index.html", new StaticFileOptions
 app.Logger.LogInformation("Verdure MCP Server started");
 
 app.Run();
+
+// 限流辅助：只对 MCP 端点限流（形如 /all/mcp、/mcp、/voice/mcp，含尾斜杠）
+static bool IsMcpRequest(HttpRequest request)
+{
+    var path = request.Path.Value ?? string.Empty;
+    return path.Equals("/mcp", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/mcp/", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith("/mcp", StringComparison.OrdinalIgnoreCase);
+}
+
+// 限流分区的键：优先 API token（按密钥计费/限额），其次用户，最后回退到客户端 IP
+static string ResolveRateLimitKey(HttpContext context)
+{
+    var headers = context.Request.Headers;
+
+    var authorization = headers.Authorization.FirstOrDefault();
+    if (!string.IsNullOrWhiteSpace(authorization) &&
+        authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+    {
+        return "token:" + authorization["Bearer ".Length..].Trim();
+    }
+
+    foreach (var headerName in new[] { "X-Api-Key", "X-Api-Token" })
+    {
+        var value = headers[headerName].FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            return "token:" + value.Trim();
+        }
+    }
+
+    var queryToken = context.Request.Query["access_token"].FirstOrDefault();
+    if (!string.IsNullOrWhiteSpace(queryToken))
+    {
+        return "token:" + queryToken.Trim();
+    }
+
+    var userId = headers["X-User-Id"].FirstOrDefault();
+    if (!string.IsNullOrWhiteSpace(userId))
+    {
+        return "user:" + userId;
+    }
+
+    return "ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+}
 
 // Request models for admin endpoints
 public record SendMessageRequest(string UserId, object Message);

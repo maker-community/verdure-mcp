@@ -24,6 +24,7 @@ public class GenerateImageTool
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IImageStorageService _imageStorageService;
     private readonly IDevicePushService _devicePushService;
+    private readonly ITokenValidationService _tokenValidationService;
     private readonly ILogger<GenerateImageTool> _logger;
 
     public GenerateImageTool(
@@ -34,6 +35,7 @@ public class GenerateImageTool
         IHttpContextAccessor httpContextAccessor,
         IImageStorageService imageStorageService,
         IDevicePushService devicePushService,
+        ITokenValidationService tokenValidationService,
         ILogger<GenerateImageTool> logger)
     {
         _imageGenerationService = imageGenerationService;
@@ -43,6 +45,7 @@ public class GenerateImageTool
         _httpContextAccessor = httpContextAccessor;
         _imageStorageService = imageStorageService;
         _devicePushService = devicePushService;
+        _tokenValidationService = tokenValidationService;
         _logger = logger;
     }
 
@@ -76,6 +79,24 @@ public class GenerateImageTool
 
         _logger.LogInformation("收到图片生成请求。提示词: {Prompt}, 邮箱: {Email}, 用户ID: {UserId}", 
             prompt, email ?? "无", userId ?? "无");
+
+        // 生图按张计费：先占用当日额度（检查+自增原子完成），超额直接拒绝，避免无限调用烧钱
+        var quotaToken = ExtractApiToken(httpContext);
+        var quotaReserved = false;
+        if (!string.IsNullOrEmpty(quotaToken))
+        {
+            quotaReserved = await _tokenValidationService.IncrementImageCountAsync(quotaToken, cancellationToken);
+            if (!quotaReserved)
+            {
+                var prefix = quotaToken.Length <= 6 ? "***" : quotaToken[..6] + "***";
+                _logger.LogWarning("生图额度已用尽，拒绝请求。Token: {TokenPrefix}", prefix);
+                return new ImageGenerationResponse
+                {
+                    Status = "失败",
+                    Message = "已达到该 API 密钥的今日生图上限，请明日再试或在平台调整密钥额度。"
+                };
+            }
+        }
 
         // 创建任务记录
         var task = new ImageGenerationTask
@@ -241,6 +262,8 @@ public class GenerateImageTool
                     task.UpdatedAt = DateTime.UtcNow;
                     await _dbContext.SaveChangesAsync(cancellationToken);
 
+                    await ReleaseQuotaAsync(quotaReserved, quotaToken, cancellationToken);
+
                     return new ImageGenerationResponse
                     {
                         TaskId = task.Id,
@@ -258,6 +281,8 @@ public class GenerateImageTool
                 task.ErrorMessage = ex.Message;
                 task.UpdatedAt = DateTime.UtcNow;
                 await _dbContext.SaveChangesAsync(cancellationToken);
+
+                await ReleaseQuotaAsync(quotaReserved, quotaToken, cancellationToken);
 
                 return new ImageGenerationResponse
                 {
@@ -310,6 +335,58 @@ public class GenerateImageTool
             ImageUrl = task.ImageUrl,
             IsAsync = !string.IsNullOrEmpty(task.HangfireJobId)
         };
+    }
+
+    /// <summary>
+    /// 生成失败时退还已占用的额度；未占用或退还本身失败都不影响主流程
+    /// </summary>
+    private async Task ReleaseQuotaAsync(bool reserved, string? token, CancellationToken cancellationToken)
+    {
+        if (!reserved || string.IsNullOrEmpty(token))
+        {
+            return;
+        }
+
+        try
+        {
+            await _tokenValidationService.ReleaseImageQuotaAsync(token, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "退还生图额度失败");
+        }
+    }
+
+    /// <summary>
+    /// 与 <see cref="Authentication.ApiTokenAuthenticationHandler"/> 保持一致的 token 提取顺序
+    /// </summary>
+    private static string? ExtractApiToken(HttpContext? httpContext)
+    {
+        if (httpContext is null)
+        {
+            return null;
+        }
+
+        var request = httpContext.Request;
+
+        var authorization = request.Headers.Authorization.FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(authorization) &&
+            authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            return authorization["Bearer ".Length..].Trim();
+        }
+
+        foreach (var headerName in new[] { "X-Api-Key", "X-Api-Token" })
+        {
+            var value = request.Headers[headerName].FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value.Trim();
+            }
+        }
+
+        var queryToken = request.Query["access_token"].FirstOrDefault();
+        return string.IsNullOrWhiteSpace(queryToken) ? null : queryToken.Trim();
     }
 
     private static string GetStatusMessage(ImageTaskStatus status)

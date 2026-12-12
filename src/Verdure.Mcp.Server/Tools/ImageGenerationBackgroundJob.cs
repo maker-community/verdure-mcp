@@ -1,4 +1,5 @@
 using System.Net;
+using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Verdure.Mcp.Domain.Enums;
 using Verdure.Mcp.Infrastructure.Data;
@@ -10,6 +11,9 @@ namespace Verdure.Mcp.Server.Tools;
 /// <summary>
 /// 异步处理图片生成任务的后台作业
 /// </summary>
+/// <remarks>
+/// 生图按张计费，重试会产生新的计费调用，因此禁用 Hangfire 自动重试（默认 10 次）
+/// </remarks>
 public class ImageGenerationBackgroundJob
 {
     private readonly IImageGenerationService _imageGenerationService;
@@ -35,6 +39,7 @@ public class ImageGenerationBackgroundJob
         _logger = logger;
     }
 
+    [AutomaticRetry(Attempts = 0, OnAttemptsExceeded = AttemptsExceededAction.Fail)]
     public async Task ExecuteAsync(Guid taskId, CancellationToken cancellationToken)
     {
         _logger.LogInformation("开始后台生成图片，任务 {TaskId}", taskId);

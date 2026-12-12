@@ -27,6 +27,17 @@ public class TtsSettings
     /// </summary>
     public int MaxCharacters { get; set; } = 4500;
 
+    /// <summary>
+    /// 是否让 Agent 群聊回复自动合成语音（默认 true）。
+    /// 语音按字符计费且每条回复都会触发，成本敏感时置 false，只保留 text_to_speech 工具按需合成
+    /// </summary>
+    public bool AgentVoiceEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Agent 自动语音的长度上限（字符）。超过则跳过自动合成，避免长回复一次消耗大量 TTS 额度
+    /// </summary>
+    public int AgentVoiceMaxCharacters { get; set; } = 300;
+
     public DeepSeekTtsSettings DeepSeek { get; set; } = new();
 
     public AzureSpeechTtsSettings AzureSpeech { get; set; } = new();

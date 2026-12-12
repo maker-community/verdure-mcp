@@ -41,6 +41,11 @@ public interface ITokenValidationService
     Task<bool> RevokeTokenAsync(Guid tokenId, string userId, CancellationToken cancellationToken = default);
     Task<bool> CheckImageGenerationLimitAsync(string token, CancellationToken cancellationToken = default);
     Task<bool> IncrementImageCountAsync(string token, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 失败时退还已占用的生图额度（生成失败不应消耗用户额度）
+    /// </summary>
+    Task ReleaseImageQuotaAsync(string token, CancellationToken cancellationToken = default);
     Task TouchTokenAsync(ApiToken apiToken, CancellationToken cancellationToken = default);
     Task<System.Security.Claims.ClaimsPrincipal?> ValidateJwtTokenAsync(string jwtToken, CancellationToken cancellationToken = default);
 }
@@ -254,6 +259,19 @@ public class TokenValidationService : ITokenValidationService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return true;
+    }
+
+    public async Task ReleaseImageQuotaAsync(string token, CancellationToken cancellationToken = default)
+    {
+        var apiToken = await GetTokenAsync(token, cancellationToken);
+
+        if (apiToken == null || apiToken.TodayImageCount <= 0)
+        {
+            return;
+        }
+
+        apiToken.TodayImageCount--;
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>

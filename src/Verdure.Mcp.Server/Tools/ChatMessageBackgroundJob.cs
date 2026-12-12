@@ -1,8 +1,11 @@
+using Hangfire;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Verdure.Mcp.Infrastructure.Data;
 using Verdure.Mcp.Infrastructure.Services;
 using Verdure.Mcp.Domain.Entities;
 using Verdure.Mcp.Server.Services;
+using Verdure.Mcp.Server.Settings;
 using System.Text.Json;
 
 namespace Verdure.Mcp.Server.Tools;
@@ -10,6 +13,10 @@ namespace Verdure.Mcp.Server.Tools;
 /// <summary>
 /// Background job for processing chat messages and generating agent responses
 /// </summary>
+/// <remarks>
+/// 每条消息至少触发 2 次大模型调用（triage + specialist），失败重试会重复计费，
+/// 因此显式限制为最多重试 1 次（Hangfire 默认 10 次）
+/// </remarks>
 public class ChatMessageBackgroundJob
 {
     private readonly McpDbContext _dbContext;
@@ -17,6 +24,7 @@ public class ChatMessageBackgroundJob
     private readonly IDevicePushService _devicePushService;
     private readonly IAudioSynthesisService _audioSynthesisService;
     private readonly IAudioStorageService _audioStorageService;
+    private readonly TtsSettings _ttsSettings;
     private readonly ILogger<ChatMessageBackgroundJob> _logger;
 
     public ChatMessageBackgroundJob(
@@ -25,6 +33,7 @@ public class ChatMessageBackgroundJob
         IDevicePushService devicePushService,
         IAudioSynthesisService audioSynthesisService,
         IAudioStorageService audioStorageService,
+        IOptions<TtsSettings> ttsSettings,
         ILogger<ChatMessageBackgroundJob> logger)
     {
         _dbContext = dbContext;
@@ -32,12 +41,14 @@ public class ChatMessageBackgroundJob
         _devicePushService = devicePushService;
         _audioSynthesisService = audioSynthesisService;
         _audioStorageService = audioStorageService;
+        _ttsSettings = ttsSettings.Value;
         _logger = logger;
     }
 
     /// <summary>
     /// Process a chat message asynchronously
     /// </summary>
+    [AutomaticRetry(Attempts = 1, OnAttemptsExceeded = AttemptsExceededAction.Fail)]
     public async Task ProcessChatMessageAsync(
         Guid chatRoomId,
         Guid messageId,
@@ -113,25 +124,39 @@ public class ChatMessageBackgroundJob
             var voiceName = TryGetMetadataValue(agentResponse.Metadata, "voiceName");
             if (!string.IsNullOrWhiteSpace(agentResponse.Content))
             {
-                var synthesisResult = await _audioSynthesisService.SynthesizeOggAsync(
-                    agentResponse.Content,
-                    voiceName,
-                    cancellationToken);
+                // 语音按字符计费且每条回复都会触发，按配置决定是否自动合成
+                var skipReason = _ttsSettings.AgentVoiceEnabled
+                    ? agentResponse.Content.Length > _ttsSettings.AgentVoiceMaxCharacters
+                        ? $"回复长度 {agentResponse.Content.Length} 超过自动语音上限 {_ttsSettings.AgentVoiceMaxCharacters}"
+                        : null
+                    : "Tts:AgentVoiceEnabled=false";
 
-                if (synthesisResult.Success && synthesisResult.AudioBytes is { Length: > 0 })
+                if (skipReason != null)
                 {
-                    var audioId = Guid.NewGuid();
-                    var storageResult = await _audioStorageService.SaveOggAsync(
-                        synthesisResult.AudioBytes,
-                        audioId,
+                    _logger.LogInformation("跳过 Agent 自动语音合成：{Reason}", skipReason);
+                }
+                else
+                {
+                    var synthesisResult = await _audioSynthesisService.SynthesizeOggAsync(
+                        agentResponse.Content,
+                        voiceName,
                         cancellationToken);
 
-                    audioUrl = storageResult.OggUrl;
-                    attachments.Add(new { type = "audio", url = audioUrl, format = "ogg" });
-                }
-                else if (!string.IsNullOrWhiteSpace(synthesisResult.ErrorMessage))
-                {
-                    _logger.LogWarning("Speech synthesis failed: {Error}", synthesisResult.ErrorMessage);
+                    if (synthesisResult.Success && synthesisResult.AudioBytes is { Length: > 0 })
+                    {
+                        var audioId = Guid.NewGuid();
+                        var storageResult = await _audioStorageService.SaveOggAsync(
+                            synthesisResult.AudioBytes,
+                            audioId,
+                            cancellationToken);
+
+                        audioUrl = storageResult.OggUrl;
+                        attachments.Add(new { type = "audio", url = audioUrl, format = "ogg" });
+                    }
+                    else if (!string.IsNullOrWhiteSpace(synthesisResult.ErrorMessage))
+                    {
+                        _logger.LogWarning("Speech synthesis failed: {Error}", synthesisResult.ErrorMessage);
+                    }
                 }
             }
 
