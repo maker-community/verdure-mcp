@@ -12,6 +12,7 @@ namespace Verdure.Mcp.Server.Tools;
 /// </summary>
 public class ImageGenerationBackgroundJob
 {
+    private readonly ImageQuota _quota;
     private readonly IImageGenerationService _imageGenerationService;
     private readonly IEmailService _emailService;
     private readonly McpDbContext _dbContext;
@@ -20,6 +21,7 @@ public class ImageGenerationBackgroundJob
     private readonly ILogger<ImageGenerationBackgroundJob> _logger;
 
     public ImageGenerationBackgroundJob(
+        ImageQuota quota,
         IImageGenerationService imageGenerationService,
         IEmailService emailService,
         McpDbContext dbContext,
@@ -27,6 +29,7 @@ public class ImageGenerationBackgroundJob
         IDevicePushService devicePushService,
         ILogger<ImageGenerationBackgroundJob> logger)
     {
+        _quota = quota;
         _imageGenerationService = imageGenerationService;
         _emailService = emailService;
         _dbContext = dbContext;
@@ -47,23 +50,21 @@ public class ImageGenerationBackgroundJob
             return;
         }
 
+        // A worker can restart after saving a result but before acknowledging the job.
+        if (task.Status == ImageTaskStatus.Completed) return;
+
         try
         {
-            task.Status = ImageTaskStatus.Processing;
-            task.UpdatedAt = DateTime.UtcNow;
-            await _dbContext.SaveChangesAsync(cancellationToken);
-
-            var result = await _imageGenerationService.GenerateImageAsync(
-                task.Prompt,
-                task.Size,
-                task.Quality,
-                task.Style,
-                cancellationToken);
+            var result = await _quota.RunAsync(task.Id.ToString("D"),
+                () => _imageGenerationService.GenerateImageAsync(
+                    task.Prompt, task.Size, task.Quality, task.Style, cancellationToken), cancellationToken);
+            if (result is null) return;
 
             if (result.Success)
             {
                 task.Status = ImageTaskStatus.Completed;
                 task.ImageData = result.ImageBase64;
+                task.ImageUrl = result.ImageUrl;
                 task.CompletedAt = DateTime.UtcNow;
                 task.UpdatedAt = DateTime.UtcNow;
 
@@ -77,7 +78,8 @@ public class ImageGenerationBackgroundJob
                             result.ImageBase64, 
                             task.Id, 
                             cancellationToken);
-                        task.ImageUrl = storageResult.PngUrl; // 数据库保存 PNG URL
+                        task.ImageUrl = storageResult.PngUrl;
+                        if (result.PreferStoredUrl && !string.IsNullOrWhiteSpace(task.ImageUrl)) task.ImageData = null;
                         _logger.LogInformation(
                             "图片已保存 - PNG: {PngUrl}, JPEG: {JpegUrl}, 压缩率: {CompressionRatio:F1}%",
                             storageResult.PngUrl, storageResult.JpegUrl, storageResult.CompressionRatio);

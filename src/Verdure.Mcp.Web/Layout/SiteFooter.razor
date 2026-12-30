@@ -1,0 +1,43 @@
+@{ var zh = Chinese; }
+<footer>
+@if (Landing)
+{
+<div class="footgrid">
+    <section>
+        <a class="brand" href="/"><img src="_content/Verdure.Mcp.Web/brand/mark.svg?v=2" width="32" height="28" alt="" />@T("绿荫工具桥","Verdure MCP")</a>
+        <span>@(zh ? "连接 AI 助手、工具和设备。" : "Connect AI assistants, tools and devices.")</span>
+    </section>
+    <section>
+        <b>@(zh ? "快速链接" : "Quick links")</b>
+        <a href="/#features">@T("功能","Features")</a>
+        <a href="/#quickstart">@L["Index_QuickStart"]</a>
+        <a href="/#architecture">@L["Index_TechArchitecture"]</a>
+    </section>
+    <section>
+        <b>@(zh ? "社区" : "Community")</b>
+        <a href="https://station.verdure-hiro.cn/">@(zh ? "创客驿站" : "Maker Station") ↗</a>
+        <a href="https://hub.verdure-hiro.cn/">@(zh ? "小智 MCP 转接平台" : "MCP Hub") ↗</a>
+        <a href="@Repo">GitHub ↗</a>
+    </section>
+    <section>
+        <b>@T("资源","Resources")</b>
+        <a href="@Repo#readme">@T("文档","Documentation") ↗</a>
+        <a href="@Repo/issues">@T("问题反馈","Report an issue") ↗</a>
+        <a href="https://space.bilibili.com/25228512">@T("B站 · 绿荫阿广","Bilibili") ↗</a>
+    </section>
+</div>
+}
+<div class="footnote">
+    <span>© @DateTime.UtcNow.Year Verdure MCP</span>
+    @if (Verdure.Mcp.Web.Utils.VersionHelpers.WebDisplayVersion is { Length: > 0 } version)
+    {
+        <span class="release">v@(version)</span>
+    }
+    <a href="@Repo/blob/main/LICENSE">MIT @T("开源协议","License") ↗</a>
+</div>
+</footer>
+
+@code {
+    [Parameter] public bool Landing { get; set; }
+    private const string Repo = "https://github.com/maker-community/verdure-mcp";
+}

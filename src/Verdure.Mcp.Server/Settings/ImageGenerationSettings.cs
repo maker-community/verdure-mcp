@@ -8,10 +8,11 @@ public class ImageGenerationSettings
     public const string SectionName = "ImageGeneration";
 
     /// <summary>
-    /// 生图提供方：Alibaba（阿里云百炼/通义万相，默认）或 Azure（Azure OpenAI DALL-E）
+    /// 生图提供方：Alibaba（阿里云百炼/通义万相，默认）、Azure 或 OpenAICompatible
     /// </summary>
     public string Provider { get; set; } = "Alibaba";
 
+    public OpenAICompatibleImageSettings OpenAICompatible { get; set; } = new();
     public AlibabaImageSettings Alibaba { get; set; } = new();
 }
 
@@ -59,4 +60,11 @@ public class AlibabaImageSettings
     /// 任务状态轮询间隔（秒）
     /// </summary>
     public int PollIntervalSeconds { get; set; } = 5;
+}
+
+public sealed class OpenAICompatibleImageSettings
+{
+    public string BaseUrl { get; set; } = string.Empty;
+    public string Model { get; set; } = string.Empty;
+    public string ApiKey { get; set; } = string.Empty;
 }

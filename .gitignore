@@ -420,3 +420,23 @@ FodyWeavers.xsd
 # 本地私密配置（含 API Key，禁止提交）
 appsettings.Local.json
 **/appsettings.Local.json
+
+# Local secrets and database backups
+**/*.secret.yaml
+**/*.secret.yml
+**/values.local.yaml
+**/values.local.yml
+**/values.*.private.yaml
+**/secrets.yaml
+**/secrets.yml
+**/*.p12
+**/*.kubeconfig
+**/*.dump
+**/*.backup
+.env.*
+*.env
+!.env.example
+!.env.sample
+*.pem
+*.key
+appsettings.*.Local.json

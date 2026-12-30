@@ -5,6 +5,8 @@
 
 ---
 
+网站使用 .NET 11 Blazor Static SSR。参见[迁移与自动化测试](docs/StaticSSR.md)。
+
 ## 项目概述
 
 ### Verdure MCP 是什么？
@@ -17,11 +19,11 @@
 - ✅ **生产就绪基础设施** - PostgreSQL + Keycloak + Hangfire + Docker
 
 **技术栈：**
-- .NET 10.0 / ASP.NET Core
+- .NET 11 / ASP.NET Core
 - PostgreSQL (数据持久化)
 - SignalR (实时通信)
 - Keycloak (身份认证)
-- Hangfire (后台任务)
+- PostgreSQL (后台任务)
 - 阿里云百炼 / 通义万相（默认文生图）、Azure OpenAI (DALL-E 图像生成，可切换)
 
 ---
@@ -63,8 +65,8 @@ https://github.com/maker-community/esp-signalr-example/tree/main/signalr-server
 5. **DebugTool** - 请求调试与 Header 检查
 
 **后台任务：**
-- `ImageGenerationBackgroundJob` - 异步图像生成（Hangfire）
-- `MusicPushBackgroundJob` - 延迟音频推送（Hangfire）
+- `ImageGenerationBackgroundJob` - 异步图像生成（PostgreSQL）
+- `MusicPushBackgroundJob` - 延迟音频推送（PostgreSQL）
 
 ### 3. SignalR 设备中心 (核心功能)
 **Hub 文件：** [src/Verdure.Mcp.Server/Hubs/DeviceHub.cs](src/Verdure.Mcp.Server/Hubs/DeviceHub.cs)
@@ -298,10 +300,9 @@ DeviceHub.RegisterDevice()
 - ✅ **API Token** - 开发测试/IoT 设备场景
 - ✅ **策略选择器** - 自动适配不同场景，无需修改代码
 
-### 为什么使用 Hangfire？
+### 后台任务如何执行？
 - ✅ 持久化任务队列 (PostgreSQL 存储)
 - ✅ 自动重试与失败处理
-- ✅ Web UI 监控面板 (`/hangfire`)
 - ✅ 分布式任务调度
 
 ### 为什么分离 MCP 工具分类？
@@ -337,8 +338,8 @@ DeviceHub.RegisterDevice()
 - 支持自定义消息类型
 - ESP32 兼容的 JSON 字符串格式
 
-### ✅ 4. 后台任务队列
-- Hangfire 集成
+### ✅ 4. Hangfire 后台任务队列
+- PostgreSQL 集成
 - 异步图像生成 (Azure OpenAI)
 - 延迟音频推送
 - 持久化任务存储
@@ -408,7 +409,6 @@ DeviceHub.RegisterDevice()
 
 ### API 文档
 - **OpenAPI/Scalar**: `/scalar/v1` (开发环境)
-- **Hangfire Dashboard**: `/hangfire`
 
 ---
 
@@ -593,8 +593,7 @@ dotnet run --project src/Verdure.Mcp.Server --verbosity detailed
 # 测试 SignalR 推送
 .\test-send-message.ps1 -UserId "user-123" -Message "Hello"
 
-# 查看 Hangfire 任务
-# 浏览器访问: http://localhost:5000/hangfire
+# 查看后台队列状态，参见 docs/StaticSSR.md
 ```
 
 ---
@@ -686,7 +685,7 @@ Content-Type: application/json
 
 **响应流程:**
 1. 用户消息保存到数据库
-2. 创建 Hangfire 后台任务（立即返回响应）
+2. 创建 PostgreSQL 后台任务（立即返回响应）
 3. 后台任务选择合适的智能体
 4. 生成回复并处理工具调用
 5. 通过 SignalR 推送回复到用户设备
@@ -784,7 +783,7 @@ Content-Type: application/json
 - 未来可集成 Azure OpenAI GPT-4 实现更智能的对话
 
 **异步处理:**
-- 使用 Hangfire 后台任务处理消息
+- 使用 PostgreSQL 后台任务处理消息
 - 响应时间 < 200ms（立即返回处理状态）
 - 智能体推理 + 推送总耗时 < 10s
 

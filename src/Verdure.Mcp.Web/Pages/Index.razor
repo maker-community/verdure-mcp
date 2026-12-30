@@ -1,276 +1,58 @@
 @page "/"
 @layout LandingLayout
-@inject IStringLocalizer<SharedResources> L
-
 <PageTitle>@L["AppTitle"]</PageTitle>
-
-<!-- Hero Section - 全宽大气背景 -->
-<div Style="background: linear-gradient(135deg, #7C4DFF 0%, #5E35B1 100%); padding: 120px 0 100px;">
-    <MudContainer MaxWidth="MaxWidth.ExtraLarge">
-        <MudGrid Justify="Justify.Center">
-            <MudItem xs="12" md="10" lg="8">
-                <div class="text-center">
-                    <MudIcon Icon="@Icons.Material.Filled.Hub" 
-                             Style="font-size: 80px; margin-bottom: 1.5rem; color: #FFFFFF; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.2));" />
-                    <MudText Typo="Typo.h2" Class="mb-4" Style="font-weight: 600; color: #FFFFFF;">
-                        @L["Index_HeroTitle"]
-                    </MudText>
-                    <MudText Typo="Typo.h5" Class="mb-6" Style="color: rgba(255,255,255,0.9);">
-                        @L["Index_HeroSubtitle"]
-                    </MudText>
-                    <MudText Typo="Typo.body1" Class="mb-8" Style="max-width: 700px; margin: 0 auto; color: rgba(255,255,255,0.85); font-size: 1.1rem;">
-                        @L["Index_HeroDescription"]
-                    </MudText>
-                    <AuthorizeView>
-                        <Authorized>
-                            <div class="d-flex justify-center gap-4 flex-wrap mb-4">
-                                <MudButton Href="/dashboard" 
-                                          Variant="Variant.Filled" 
-                                          Size="Size.Large"
-                                          Style="background-color: #FFFFFF; color: #7C4DFF; font-weight: 600; padding: 12px 32px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);"
-                                          StartIcon="@Icons.Material.Filled.Dashboard">
-                                    @L["Index_EnterConsole"]
-                                </MudButton>
-                                <MudButton Href="https://github.com/maker-community/verdure-mcp" 
-                                          Target="_blank"
-                                          Variant="Variant.Outlined" 
-                                          Size="Size.Large"
-                                          Style="border-color: rgba(255,255,255,0.8); border-width: 2px; color: #FFFFFF; font-weight: 600; padding: 12px 32px;"
-                                          StartIcon="@Icons.Material.Filled.Code">
-                                    @L["Index_ViewSource"]
-                                </MudButton>
-                            </div>
-                        </Authorized>
-                        <NotAuthorized>
-                            <div class="d-flex justify-center gap-4 flex-wrap mb-4">
-                                <MudButton Href="authentication/login" 
-                                          Variant="Variant.Filled" 
-                                          Size="Size.Large"
-                                          Style="background-color: #FFFFFF; color: #7C4DFF; font-weight: 600; padding: 12px 32px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);"
-                                          StartIcon="@Icons.Material.Filled.Login">
-                                    @L["Index_GetStarted"]
-                                </MudButton>
-                                <MudButton Href="https://github.com/maker-community/verdure-mcp" 
-                                          Target="_blank"
-                                          Variant="Variant.Outlined" 
-                                          Size="Size.Large"
-                                          Style="border-color: rgba(255,255,255,0.8); border-width: 2px; color: #FFFFFF; font-weight: 600; padding: 12px 32px;"
-                                          StartIcon="@Icons.Material.Filled.Code">
-                                    @L["Index_ViewSource"]
-                                </MudButton>
-                            </div>
-                        </NotAuthorized>
-                    </AuthorizeView>
-                </div>
-            </MudItem>
-        </MudGrid>
-    </MudContainer>
-</div>
-
-<!-- Features Section -->
-<div id="features" Style="padding: 80px 0; background: #FFFFFF;">
-    <MudContainer MaxWidth="MaxWidth.ExtraLarge">
-        <MudText Typo="Typo.h4" Align="Align.Center" Class="mb-8" Style="font-weight: 500;">
-            @L["Index_CoreFeatures"]
-        </MudText>
-        <MudGrid>
-            <MudItem xs="12" md="4">
-                <MudCard Elevation="2" Class="pa-6" Style="height: 100%;">
-                    <MudCardContent Class="text-center">
-                        <MudIcon Icon="@Icons.Material.Filled.Image" 
-                                Size="Size.Large" 
-                                Color="Color.Primary" 
-                                Class="mb-4" />
-                        <MudText Typo="Typo.h6" Class="mb-3">@L["Index_AIImageGeneration"]</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            @L["Index_AIImageGenerationDesc"]
-                        </MudText>
-                    </MudCardContent>
-                </MudCard>
-            </MudItem>
-            <MudItem xs="12" md="4">
-                <MudCard Elevation="2" Class="pa-6" Style="height: 100%;">
-                    <MudCardContent Class="text-center">
-                        <MudIcon Icon="@Icons.Material.Filled.Email" 
-                                Size="Size.Large" 
-                                Color="Color.Secondary" 
-                                Class="mb-4" />
-                        <MudText Typo="Typo.h6" Class="mb-3">@L["Index_EmailService"]</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            @L["Index_EmailServiceDesc"]
-                        </MudText>
-                    </MudCardContent>
-                </MudCard>
-            </MudItem>
-            <MudItem xs="12" md="4">
-                <MudCard Elevation="2" Class="pa-6" Style="height: 100%;">
-                    <MudCardContent Class="text-center">
-                        <MudIcon Icon="@Icons.Material.Filled.Extension" 
-                                Size="Size.Large" 
-                                Color="Color.Tertiary" 
-                                Class="mb-4" />
-                        <MudText Typo="Typo.h6" Class="mb-3">@L["Index_ExtensibleTools"]</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            @L["Index_ExtensibleToolsDesc"]
-                        </MudText>
-                    </MudCardContent>
-                </MudCard>
-            </MudItem>
-        </MudGrid>
-    </MudContainer>
-</div>
-
-<!-- Architecture Section -->
-<div id="architecture" Style="padding: 80px 0; background: #FAFAFA;">
-    <MudContainer MaxWidth="MaxWidth.ExtraLarge">
-        <MudText Typo="Typo.h4" Align="Align.Center" Class="mb-8" Style="font-weight: 500;">
-            @L["Index_TechArchitecture"]
-        </MudText>
-        <MudGrid Justify="Justify.Center">
-            <MudItem xs="12" md="8">
-                <MudCard Elevation="2" Class="pa-6">
-                    <MudCardContent>
-                        <MudList T="string">
-                            <MudListItem T="string" Icon="@Icons.Material.Filled.CheckCircle" IconColor="Color.Success">
-                                <MudText>@L["Index_ArchItem1"]</MudText>
-                            </MudListItem>
-                            <MudListItem T="string" Icon="@Icons.Material.Filled.CheckCircle" IconColor="Color.Success">
-                                <MudText>@L["Index_ArchItem2"]</MudText>
-                            </MudListItem>
-                            <MudListItem T="string" Icon="@Icons.Material.Filled.CheckCircle" IconColor="Color.Success">
-                                <MudText>@L["Index_ArchItem3"]</MudText>
-                            </MudListItem>
-                            <MudListItem T="string" Icon="@Icons.Material.Filled.CheckCircle" IconColor="Color.Success">
-                                <MudText>@L["Index_ArchItem4"]</MudText>
-                            </MudListItem>
-                            <MudListItem T="string" Icon="@Icons.Material.Filled.CheckCircle" IconColor="Color.Success">
-                                <MudText>@L["Index_ArchItem5"]</MudText>
-                            </MudListItem>
-                        </MudList>
-                    </MudCardContent>
-                </MudCard>
-            </MudItem>
-        </MudGrid>
-    </MudContainer>
-</div>
-
-<!-- Community Section -->
-<div id="community" Style="padding: 80px 0; background: #FFFFFF;">
-    <MudContainer MaxWidth="MaxWidth.ExtraLarge">
-        <MudText Typo="Typo.h4" Align="Align.Center" Class="mb-8" Style="font-weight: 500;">
-            @L["Index_JoinCommunity"]
-        </MudText>
-        <MudGrid Justify="Justify.Center">
-            <MudItem xs="12" md="10">
-                <MudPaper Elevation="2" Class="pa-8" Style="background: linear-gradient(135deg, #7C4DFF 0%, #5E35B1 100%);">
-                    <div class="text-center">
-                        <MudText Typo="Typo.h5" Style="color: #FFFFFF; margin-bottom: 2rem;">
-                            @L["Index_FollowUs"]
-                        </MudText>
-                        <MudGrid>
-                            <MudItem xs="12" sm="6" md="3">
-                                <MudButton Href="https://github.com/maker-community" 
-                                          Target="_blank"
-                                          Variant="Variant.Filled" 
-                                          FullWidth="true"
-                                          StartIcon="@Icons.Custom.Brands.GitHub"
-                                          Style="background-color: #FFFFFF; color: #7C4DFF; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
-                                    @L["Index_GitHubCommunity"]
-                                </MudButton>
-                            </MudItem>
-                            <MudItem xs="12" sm="6" md="3">
-                                <MudButton Href="https://space.bilibili.com/25228512" 
-                                          Target="_blank"
-                                          Variant="Variant.Filled" 
-                                          FullWidth="true"
-                                          StartIcon="@Icons.Material.Filled.VideoLibrary"
-                                          Style="background-color: #FFFFFF; color: #7C4DFF; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
-                                    @L["Index_BilibiliHome"]
-                                </MudButton>
-                            </MudItem>
-                            <MudItem xs="12" sm="6" md="3">
-                                <MudButton Href="https://github.com/maker-community/verdure-mcp" 
-                                          Target="_blank"
-                                          Variant="Variant.Filled" 
-                                          FullWidth="true"
-                                          StartIcon="@Icons.Material.Filled.Code"
-                                          Style="background-color: #FFFFFF; color: #7C4DFF; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
-                                    @L["Index_ProjectSource"]
-                                </MudButton>
-                            </MudItem>
-                            <MudItem xs="12" sm="6" md="3">
-                                <MudButton Variant="Variant.Filled" 
-                                          FullWidth="true"
-                                          StartIcon="@Icons.Material.Filled.Group"
-                                          Style="background-color: #FFFFFF; color: #7C4DFF; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.15);"
-                                          OnClick="@ToggleQQGroup">
-                                    @L["Index_QQGroup"]
-                                </MudButton>
-                            </MudItem>
-                        </MudGrid>
-                        @if (_showQQGroup)
-                        {
-                            <MudAlert Severity="Severity.Info" Class="mt-4" Style="background-color: rgba(255,255,255,0.95);">
-                                <MudText Typo="Typo.body1" Style="color: #5E35B1; font-weight: 600;">
-                                    @L["Index_QQGroupNumber"]
-                                </MudText>
-                            </MudAlert>
-                        }
-                    </div>
-                </MudPaper>
-            </MudItem>
-        </MudGrid>
-    </MudContainer>
-</div>
-
-<!-- Getting Started Section -->
-<div Style="padding: 80px 0 100px; background: #FAFAFA;">
-    <MudContainer MaxWidth="MaxWidth.ExtraLarge">
-        <MudText Typo="Typo.h4" Align="Align.Center" Class="mb-8" Style="font-weight: 500;">
-            @L["Index_QuickStart"]
-        </MudText>
-        <MudGrid Justify="Justify.Center">
-            <MudItem xs="12" md="8">
-                <MudCard Elevation="2">
-                    <MudCardContent Class="pa-6">
-                        <MudTimeline TimelineOrientation="TimelineOrientation.Vertical" TimelinePosition="TimelinePosition.Start">
-                            <MudTimelineItem Color="Color.Primary" Size="Size.Small">
-                                <MudText Typo="Typo.h6" Class="mb-2">@L["Index_Step1Title"]</MudText>
-                                <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    @L["Index_Step1Desc"]
-                                </MudText>
-                            </MudTimelineItem>
-                            <MudTimelineItem Color="Color.Secondary" Size="Size.Small">
-                                <MudText Typo="Typo.h6" Class="mb-2">@L["Index_Step2Title"]</MudText>
-                                <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    @L["Index_Step2Desc"]
-                                </MudText>
-                            </MudTimelineItem>
-                            <MudTimelineItem Color="Color.Tertiary" Size="Size.Small">
-                                <MudText Typo="Typo.h6" Class="mb-2">@L["Index_Step3Title"]</MudText>
-                                <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    @L["Index_Step3Desc"]
-                                </MudText>
-                            </MudTimelineItem>
-                            <MudTimelineItem Color="Color.Success" Size="Size.Small">
-                                <MudText Typo="Typo.h6" Class="mb-2">@L["Index_Step4Title"]</MudText>
-                                <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    @L["Index_Step4Desc"]
-                                </MudText>
-                            </MudTimelineItem>
-                        </MudTimeline>
-                    </MudCardContent>
-                </MudCard>
-            </MudItem>
-        </MudGrid>
-    </MudContainer>
-</div>
-
-@code {
-    private bool _showQQGroup = false;
-    
-    private void ToggleQQGroup()
-    {
-        _showQQGroup = true;
-    }
-}
+<section class="hero">
+    <picture>
+        <source media="(max-width:760px)" srcset="_content/Verdure.Mcp.Web/brand/bridge-mobile.webp" />
+        <img fetchpriority="high" src="_content/Verdure.Mcp.Web/brand/bridge-wide.webp" alt="" />
+    </picture>
+    <div class="hero-copy">
+        <img class="emblem" width="66" height="58" src="_content/Verdure.Mcp.Web/brand/mark.svg?v=2" alt="" />
+        <h1>@L["Index_HeroTitle"]</h1>
+        <h2>@L["Index_HeroSubtitle"]</h2>
+        <p>@L["Index_HeroDescription"]</p>
+        <a class="button" href="@(SignedIn ? "/dashboard" : "/authentication/login")">@(SignedIn ? L["Index_EnterConsole"] : L["Index_GetStarted"]) →</a>
+        <a class="button outline" href="https://github.com/maker-community/verdure-mcp">@L["Index_ViewSource"] ↗</a>
+    </div>
+</section>
+<section id="features">
+    <h2>@L["Index_CoreFeatures"]</h2>
+    <div class="grid trio">
+        @foreach (var (key,icon) in new[] { ("AIImageGeneration","photo"), ("EmailService","mail"), ("ExtensibleTools","tools") })
+        {
+            <article>
+                <span class="symbol"><Glyph Name="@icon" Size="26" /></span>
+                <h3>@L[$"Index_{key}"]</h3>
+                <p>@L[$"Index_{key}Desc"]</p>
+            </article>
+        }
+    </div>
+</section>
+<section id="architecture">
+    <h2>@L["Index_TechArchitecture"]</h2>
+    <ul class="checklist">
+        @for (int i = 1; i <= 5; i++)
+        {
+            <li><Glyph Name="check" />@L[$"Index_ArchItem{i}"]</li>
+        }
+    </ul>
+</section>
+<section id="community">
+    <h2>@L["Index_JoinCommunity"]</h2>
+    <p>@L["Index_FollowUs"]</p>
+    <div class="channels">
+        <a href="https://github.com/maker-community">@L["Index_GitHubCommunity"] ↗</a>
+        <a href="https://space.bilibili.com/25228512">@L["Index_BilibiliHome"] ↗</a>
+        <a href="https://github.com/maker-community/verdure-mcp">@L["Index_ProjectSource"] ↗</a>
+        <span>@L["Index_QQGroupNumber"]</span>
+    </div>
+</section>
+<section id="quickstart">
+    <h2>@L["Index_QuickStart"]</h2>
+    <ol class="steps">
+        @for (int i = 1; i <= 4; i++)
+        {
+            <li><h3>@L[$"Index_Step{i}Title"]</h3><p>@L[$"Index_Step{i}Desc"]</p></li>
+        }
+    </ol>
+</section>

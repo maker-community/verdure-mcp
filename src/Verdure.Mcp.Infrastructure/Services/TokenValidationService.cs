@@ -39,8 +39,6 @@ public interface ITokenValidationService
     Task<string> CreateUserTokenAsync(string userId, string name, CancellationToken cancellationToken = default);
     Task<List<ApiToken>> GetUserTokensAsync(string userId, CancellationToken cancellationToken = default);
     Task<bool> RevokeTokenAsync(Guid tokenId, string userId, CancellationToken cancellationToken = default);
-    Task<bool> CheckImageGenerationLimitAsync(string token, CancellationToken cancellationToken = default);
-    Task<bool> IncrementImageCountAsync(string token, CancellationToken cancellationToken = default);
     Task TouchTokenAsync(ApiToken apiToken, CancellationToken cancellationToken = default);
     Task<System.Security.Claims.ClaimsPrincipal?> ValidateJwtTokenAsync(string jwtToken, CancellationToken cancellationToken = default);
 }
@@ -219,43 +217,6 @@ public class TokenValidationService : ITokenValidationService
         return true;
     }
 
-    public async Task<bool> CheckImageGenerationLimitAsync(string token, CancellationToken cancellationToken = default)
-    {
-        var apiToken = await GetTokenAsync(token, cancellationToken);
-        
-        if (apiToken == null)
-        {
-            return false;
-        }
-
-        ResetDailyCountIfNeeded(apiToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        return apiToken.TodayImageCount < apiToken.DailyImageLimit;
-    }
-
-    public async Task<bool> IncrementImageCountAsync(string token, CancellationToken cancellationToken = default)
-    {
-        var apiToken = await GetTokenAsync(token, cancellationToken);
-        
-        if (apiToken == null)
-        {
-            return false;
-        }
-
-        ResetDailyCountIfNeeded(apiToken);
-
-        if (apiToken.TodayImageCount >= apiToken.DailyImageLimit)
-        {
-            return false;
-        }
-
-        apiToken.TodayImageCount++;
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        return true;
-    }
-
     /// <summary>
     /// 节流更新 token 最后使用时间（1 分钟内不重复写库）
     /// </summary>
@@ -269,19 +230,6 @@ public class TokenValidationService : ITokenValidationService
 
         apiToken.LastUsedAt = now;
         await _dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    /// <summary>
-    /// Resets the daily image count if it's a new day
-    /// </summary>
-    private static void ResetDailyCountIfNeeded(ApiToken apiToken)
-    {
-        var today = DateTime.UtcNow.Date;
-        if (apiToken.LastImageCountReset == null || apiToken.LastImageCountReset.Value.Date < today)
-        {
-            apiToken.TodayImageCount = 0;
-            apiToken.LastImageCountReset = today;
-        }
     }
 
     /// <summary>

@@ -17,6 +17,7 @@ namespace Verdure.Mcp.Server.Tools;
 [McpServerToolType]
 public class GenerateImageTool
 {
+    private readonly ImageQuota _quota;
     private readonly IImageGenerationService _imageGenerationService;
     private readonly IEmailService _emailService;
     private readonly McpDbContext _dbContext;
@@ -27,6 +28,7 @@ public class GenerateImageTool
     private readonly ILogger<GenerateImageTool> _logger;
 
     public GenerateImageTool(
+        ImageQuota quota,
         IImageGenerationService imageGenerationService,
         IEmailService emailService,
         McpDbContext dbContext,
@@ -36,6 +38,7 @@ public class GenerateImageTool
         IDevicePushService devicePushService,
         ILogger<GenerateImageTool> logger)
     {
+        _quota = quota;
         _imageGenerationService = imageGenerationService;
         _emailService = emailService;
         _dbContext = dbContext;
@@ -85,26 +88,47 @@ public class GenerateImageTool
             Size = size ?? "1024x1024",
             Quality = quality ?? "standard",
             Style = style ?? "vivid",
-            Status = ImageTaskStatus.Pending,
+            Status = ImageTaskStatus.Processing,
             Email = email,
             UserId = userId,
             CreatedAt = DateTime.UtcNow
         };
 
-        _dbContext.ImageGenerationTasks.Add(task);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        var account = ImageQuota.Account(httpContext?.User);
+        var operation = task.Id.ToString("D");
+        if (string.IsNullOrWhiteSpace(account))
+            return new ImageGenerationResponse { Status = "失败", Message = "请使用已绑定账号的密钥。" };
+        if (!await _quota.ReserveAsync(account, operation, cancellationToken, task))
+            return new ImageGenerationResponse
+            {
+                Status = "失败",
+                Message = $"账号今日生图额度已用完（每天 {_quota.Limit} 次，所有密钥共享，北京时间 00:00 重置）。"
+            };
 
         // 如果存在用户信息（X-User-Email 和 X-User-Id），使用 Hangfire 异步处理
         if (!string.IsNullOrEmpty(email) && !string.IsNullOrEmpty(userId))
         {
             _logger.LogInformation("检测到用户信息，使用异步处理任务 {TaskId}", task.Id);
             
-            var jobId = _backgroundJobClient.Enqueue<ImageGenerationBackgroundJob>(
-                job => job.ExecuteAsync(task.Id, CancellationToken.None));
-            
+            string jobId;
+            try
+            {
+                jobId = _backgroundJobClient.Enqueue<ImageGenerationBackgroundJob>(
+                    job => job.ExecuteAsync(task.Id, CancellationToken.None))
+                    ?? throw new InvalidOperationException("Image job was not queued.");
+            }
+            catch
+            {
+                if (await _quota.CancelPendingAsync(operation) == 1)
+                {
+                    task.Status = ImageTaskStatus.Failed;
+                    task.ErrorMessage = "图片生成任务入队失败";
+                    await _dbContext.SaveChangesAsync(CancellationToken.None);
+                }
+                throw;
+            }
             task.HangfireJobId = jobId;
-            task.Status = ImageTaskStatus.Processing;
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await _dbContext.SaveChangesAsync(CancellationToken.None);
 
             return new ImageGenerationResponse
             {
@@ -119,18 +143,17 @@ public class GenerateImageTool
             // 同步处理
             _logger.LogInformation("未检测到完整用户信息，使用同步处理任务 {TaskId}", task.Id);
             
-            task.Status = ImageTaskStatus.Processing;
-            await _dbContext.SaveChangesAsync(cancellationToken);
-
             try
             {
-                var result = await _imageGenerationService.GenerateImageAsync(
-                    prompt, size, quality, style, cancellationToken);
+                var result = await _quota.RunAsync(operation,
+                    () => _imageGenerationService.GenerateImageAsync(prompt, size, quality, style, cancellationToken),
+                    CancellationToken.None) ?? throw new InvalidOperationException("Image task already claimed.");
 
                 if (result.Success)
                 {
                     task.Status = ImageTaskStatus.Completed;
                     task.ImageData = result.ImageBase64;
+                    task.ImageUrl = result.ImageUrl;
                     task.CompletedAt = DateTime.UtcNow;
                     task.UpdatedAt = DateTime.UtcNow;
 
@@ -144,7 +167,8 @@ public class GenerateImageTool
                                 result.ImageBase64, 
                                 task.Id, 
                                 cancellationToken);
-                            task.ImageUrl = storageResult.PngUrl; // 数据库保存 PNG URL
+                            task.ImageUrl = storageResult.PngUrl;
+                            if (result.PreferStoredUrl && !string.IsNullOrWhiteSpace(task.ImageUrl)) task.ImageData = null;
                             _logger.LogInformation(
                                 "图片已保存 - PNG: {PngUrl}, JPEG: {JpegUrl}, 压缩率: {CompressionRatio:F1}%",
                                 storageResult.PngUrl, storageResult.JpegUrl, storageResult.CompressionRatio);

@@ -36,6 +36,7 @@ public class MusicPushBackgroundJob
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to push music to user {UserId}", userId);
+            throw;
         }
     }
 }

@@ -1,343 +1,93 @@
 @page "/dashboard"
-@layout MainLayout
-@inject IMcpServiceClient McpServiceClient
-@inject ISnackbar Snackbar
-@inject IJSRuntime JSRuntime
-@inject IStringLocalizer<SharedResources> L
-@implements IAsyncDisposable
+@attribute [Authorize]
+@inject IMcpServiceService Catalog
+@inject NavigationManager Navigation
 
-<PageTitle>@L["Dashboard_PageTitle"]</PageTitle>
-
-<MudText Typo="Typo.h5" Class="mb-3" Style="font-weight: 500;">@L["Dashboard_Title"]</MudText>
-
-<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
-    @L["Dashboard_Subtitle"]
-</MudText>
-
-<MudPaper Elevation="0" Class="pa-4 mb-4" Style="background: linear-gradient(135deg, #EDE7FF 0%, #F8F7FC 100%); border-left: 4px solid #7C4DFF; border-radius: 12px;">
-    <MudGrid>
-        <MudItem xs="12" md="8">
-            <MudText Typo="Typo.h6" Style="font-weight: 500; margin-bottom: 8px; color: #5E35B1;">
-                @L["Dashboard_XiaozhiIntegrationTitle"]
-            </MudText>
-            <MudText Typo="Typo.body2" Color="Color.Default" Class="mt-2" Style="line-height: 1.6;">
-                @L["Dashboard_XiaozhiIntegrationDesc"]
-            </MudText>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" Size="Size.Small"
-                       Href="https://xiaozhi.verdure-hiro.cn/" Target="_blank"
-                       EndIcon="@Icons.Material.Filled.OpenInNew"
-                       Style="border-radius: 16px; text-transform: none;">
-                @L["Dashboard_GoToXiaozhi"]
-            </MudButton>
-        </MudItem>
-    </MudGrid>
-</MudPaper>
-
-@if (_initialLoading)
+<PageTitle>@L[Managing ? "AdminServices_PageTitle" : "Dashboard_PageTitle"]</PageTitle>
+<div class="heading">
+    <div><h1>@L[Managing ? "AdminServices_Title" : "Dashboard_Title"]</h1>
+        <p>@L[Managing ? "AdminServices_Subtitle" : "Dashboard_Subtitle"]</p></div>
+    @if (Managing) { <a class="button" href="/admin/editor">+ @L["AdminServices_AddService"]</a> }
+</div>
+@if (!Managing)
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
+    <section class="notice heading">
+        <div><h2>@L["Dashboard_XiaozhiIntegrationTitle"]</h2><p>@L["Dashboard_XiaozhiIntegrationDesc"]</p></div>
+        <a href="https://hub.verdure-hiro.cn/">@L["Dashboard_GoToXiaozhi"] ↗</a>
+    </section>
+}
+<div class="filters">
+    <a aria-current="@(string.IsNullOrEmpty(Category) ? "page" : null)" href="@(Managing ? "/admin/services" : "/dashboard")">@L["All"]</a>
+    @foreach (var category in Categories)
+    {
+        <a aria-current="@(category.Name == Category ? "page" : null)" href="?category=@Uri.EscapeDataString(category.Name)">@CategoryName(category.Name) · @category.ServiceCount</a>
+    }
+</div>
+@if (Managing)
+{
+    <section class="sheet">
+        <div class="heading"><h2>@L["AdminServices_ServiceList"]</h2><span>@L["AdminServices_TotalServices", Result.TotalCount]</span></div>
+        <table>
+            <thead><tr>
+                @foreach (var key in new[] { "Name", "Category", "Endpoint", "Status", "SortOrder", "Actions" })
+                { <th>@L["AdminServices_" + key]</th> }
+            </tr></thead>
+            <tbody>
+            @foreach (var item in Result.Items)
+            {
+                <tr>
+                    <td data-label="@L["AdminServices_Name"]"><a href="/service/@item.Id">@item.DisplayName</a></td>
+                    <td data-label="@L["AdminServices_Category"]">@CategoryName(item.Category)</td>
+                    <td data-label="@L["AdminServices_Endpoint"]"><code>@item.EndpointRoute</code></td>
+                    <td data-label="@L["AdminServices_Status"]"><span class="tag">@L[item.IsEnabled ? "Enabled" : "Disabled"]</span></td>
+                    <td data-label="@L["AdminServices_SortOrder"]">@item.DisplayOrder</td>
+                    <td data-label="@L["AdminServices_Actions"]"><a href="/admin/editor/@item.Id">@T("编辑","Edit")</a></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </section>
 }
 else
 {
-    <MudGrid Class="mb-4">
-        <MudItem xs="12">
-            <MudChipSet T="string" @bind-SelectedValue="_selectedCategory" SelectionMode="SelectionMode.SingleSelection">
-                <MudChip T="string" Value="@string.Empty" Color="Color.Primary" Size="Size.Small"
-                         Variant="@(string.IsNullOrEmpty(_selectedCategory) ? Variant.Filled : Variant.Outlined)"
-                         Style="border-radius: 12px;"
-                         OnClick="@OnCategoryChanged">
-                    @L["All"] (@_totalCount)
-                </MudChip>
-                @foreach (var category in _categories)
-                {
-                    <MudChip T="string" Value="@category.Name" Color="Color.Primary" Size="Size.Small"
-                             Variant="@(_selectedCategory == category.Name ? Variant.Filled : Variant.Outlined)"
-                             Style="border-radius: 12px;"
-                             OnClick="@OnCategoryChanged">
-                        @GetCategoryDisplayName(category.Name) (@category.ServiceCount)
-                    </MudChip>
-                }
-            </MudChipSet>
-        </MudItem>
-    </MudGrid>
-
-    <div @ref="_scrollContainer" class="services-scroll-container" style="max-height: calc(100vh - 350px); overflow-y: auto; overflow-x: hidden;">
-        <MudGrid Spacing="4">
-            @foreach (var service in _services)
-            {
-                <MudItem xs="12" sm="6" md="4">
-                    <MudCard Elevation="0" Class="h-100" Style="border-radius: 16px; background-color: #FFFFFF; border: 1px solid rgba(124, 77, 255, 0.12); box-shadow: 0 2px 8px rgba(124, 77, 255, 0.06);">
-                        <MudCardHeader Style="padding: 20px 20px 16px;">
-                            <CardHeaderAvatar>
-                                <MudAvatar Color="Color.Primary" Size="Size.Large" Style="border-radius: 12px;">
-                                    @GetCategoryIcon(service.Category)
-                                </MudAvatar>
-                            </CardHeaderAvatar>
-                            <CardHeaderContent>
-                                <MudText Typo="Typo.h6" Style="font-weight: 500; line-height: 1.4;">@service.DisplayName</MudText>
-                                <MudText Typo="Typo.body2" Color="Color.Secondary" Style="margin-top: 4px;">@GetCategoryDisplayName(service.Category)</MudText>
-                            </CardHeaderContent>
-                            <CardHeaderActions>
-                                @if (service.IsFree)
-                                {
-                                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Style="border-radius: 12px; font-weight: 500;">@L["Free"]</MudChip>
-                                }
-                            </CardHeaderActions>
-                        </MudCardHeader>
-                        <MudCardContent Style="padding: 0 20px 16px;">
-                            <MudText Typo="Typo.body2" Style="line-height: 1.6; color: rgba(0, 0, 0, 0.70);">
-                                @(service.Description ?? L["NoDescription"])
-                            </MudText>
-                            @if (!string.IsNullOrEmpty(service.Tags))
-                            {
-                                <MudStack Row="true" Spacing="1" Class="mt-3" Wrap="Wrap.Wrap">
-                                    @foreach (var tag in service.Tags.Split(',').Take(3))
-                                    {
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" 
-                                                 Style="border-radius: 12px;">@tag.Trim()</MudChip>
-                                    }
-                                </MudStack>
-                            }
-                        </MudCardContent>
-                        <MudCardActions Style="padding: 12px 20px 20px;">
-                            <MudButton Variant="Variant.Text" Color="Color.Primary" 
-                                       Href="@($"/service/{service.Id}")"
-                                       Style="text-transform: none; font-weight: 500;">
-                                @L["ViewDetails"]
-                            </MudButton>
-                            @if (!string.IsNullOrEmpty(service.DocumentationUrl))
-                            {
-                                <MudButton Variant="Variant.Text" Color="Color.Secondary"
-                                           Href="@service.DocumentationUrl" Target="_blank"
-                                           Style="text-transform: none; font-weight: 500;">
-                                    @L["Documentation"]
-                                </MudButton>
-                            }
-                        </MudCardActions>
-                    </MudCard>
-                </MudItem>
-            }
-        </MudGrid>
-
-        @if (_loadingMore)
+    <div class="grid">
+        @foreach (var item in Result.Items)
         {
-            <MudGrid Spacing="4" Class="mt-4">
-                @for (int i = 0; i < 3; i++)
-                {
-                    <MudItem xs="12" sm="6" md="4">
-                        <MudCard Elevation="0" Style="border-radius: 16px; height: 280px;">
-                            <MudCardContent>
-                                <MudSkeleton SkeletonType="SkeletonType.Circle" Width="56px" Height="56px" Class="mb-4" />
-                                <MudSkeleton SkeletonType="SkeletonType.Text" Height="24px" Class="mb-2" />
-                                <MudSkeleton SkeletonType="SkeletonType.Text" Height="16px" Width="60%" Class="mb-4" />
-                                <MudSkeleton SkeletonType="SkeletonType.Text" Height="48px" Class="mb-2" />
-                            </MudCardContent>
-                        </MudCard>
-                    </MudItem>
-                }
-            </MudGrid>
-        }
-
-        @if (_hasMoreData && !_loadingMore)
-        {
-            <div @ref="_loadMoreTrigger" class="d-flex justify-center py-4">
-                <MudButton Variant="Variant.Text" Color="Color.Primary" 
-                           OnClick="LoadMoreAsync"
-                           Style="text-transform: none;">
-                    @L["LoadMore"]
-                </MudButton>
-            </div>
+            <article class="service">
+                <div><small>@CategoryName(item.Category)</small> · @(item.IsFree ? L["Free"].Value : T("付费","Paid"))</div>
+                <h2><a href="/service/@item.Id">@item.DisplayName</a></h2>
+                <p>@item.Description</p>
+                <div class="row">
+                    <a href="/service/@item.Id">@L["ViewDetails"] →</a>
+                    @if (WebLink(item.DocumentationUrl)) { <a href="@item.DocumentationUrl">@L["Documentation"] ↗</a> }
+                </div>
+            </article>
         }
     </div>
-
-    @if (!_services.Any() && !_initialLoading)
-    {
-        <MudPaper Class="pa-8 text-center" Elevation="0" Style="background-color: var(--mud-palette-surface-container-low); border-radius: 16px; margin-top: 24px;">
-            <MudIcon Icon="@Icons.Material.Filled.SearchOff" Size="Size.Large" Color="Color.Secondary" />
-            <MudText Typo="Typo.h6" Class="mt-4" Style="font-weight: 500;">@L["Dashboard_NoServices"]</MudText>
-            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2" Style="line-height: 1.6;">
-                @if (string.IsNullOrEmpty(_selectedCategory))
-                {
-                    <text>@L["Dashboard_NoServicesAll"]</text>
-                }
-                else
-                {
-                    <text>@L["Dashboard_NoServicesCategory"]</text>
-                }
-            </MudText>
-        </MudPaper>
-    }
 }
-
+@if (Result.Items.Count == 0) { <p>@T("暂无服务","No services found")</p> }
+<div class="row">
+    @if (Current > 1) { <a href="@Link(Current - 1)">← @T("上一页","Previous")</a> }
+    @if (Current < Result.TotalPages) { <a href="@Link(Current + 1)">@T("下一页","Next") →</a> }
+</div>
 @code {
-    private bool _initialLoading = true;
-    private bool _loadingMore = false;
-    private List<McpServiceDto> _services = [];
-    private List<McpCategoryDto> _categories = [];
-    private string? _selectedCategory;
-    private int _currentPage = 1;
-    private int _totalCount = 0;
-    private bool _hasMoreData = true;
-    private const int PageSize = 9;
-
-    private ElementReference _scrollContainer;
-    private ElementReference _loadMoreTrigger;
-    private DotNetObjectReference<Dashboard>? _dotNetRef;
-    private bool _isObserverSetup = false;
-
+    [SupplyParameterFromQuery] public string? Category { get; set; }
+    [SupplyParameterFromQuery(Name="page")] public string? PageNumber { get; set; }
+    private int Current => int.TryParse(PageNumber, out var n) ? Math.Clamp(n, 1, 100000) : 1;
+    private bool Managing => Http.Request.Path.StartsWithSegments("/admin") && Admin;
+    private PagedResult<McpServiceDto> Result = new() { PageSize = 12 };
+    private List<McpCategoryDto> Categories = [];
+    private string CategoryName(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return key;
+        var value = L["Category_" + (key.Equals("ai", StringComparison.OrdinalIgnoreCase)
+            ? "AI" : char.ToUpperInvariant(key[0]) + key[1..].ToLowerInvariant())];
+        return value.ResourceNotFound ? key : value.Value;
+    }
+    private string Link(int page) => Navigation.GetUriWithQueryParameter("page", page);
     protected override async Task OnInitializedAsync()
     {
-        try
-        {
-            _categories = await McpServiceClient.GetCategoriesAsync();
-            await LoadServicesAsync(resetList: true);
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add(string.Format(L["Dashboard_LoadServicesFailed"], ex.Message), Severity.Error);
-        }
-        finally
-        {
-            _initialLoading = false;
-        }
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender && !_isObserverSetup)
-        {
-            await SetupScrollObserver();
-        }
-    }
-
-    private async Task SetupScrollObserver()
-    {
-        try
-        {
-            _dotNetRef = DotNetObjectReference.Create(this);
-            await JSRuntime.InvokeVoidAsync("setupInfiniteScroll", _scrollContainer, _dotNetRef);
-            _isObserverSetup = true;
-        }
-        catch
-        {
-            // Fallback: infinite scroll not available, user can click "load more"
-        }
-    }
-
-    [JSInvokable]
-    public async Task OnScrollNearBottom()
-    {
-        if (!_loadingMore && _hasMoreData)
-        {
-            await LoadMoreAsync();
-        }
-    }
-
-    private async Task LoadServicesAsync(bool resetList = false)
-    {
-        if (resetList)
-        {
-            _currentPage = 1;
-            _services.Clear();
-            _hasMoreData = true;
-        }
-
-        try
-        {
-            var result = await McpServiceClient.GetServicesPagedAsync(_currentPage, PageSize, _selectedCategory);
-            
-            if (resetList)
-            {
-                _services = result.Items;
-                _totalCount = result.TotalCount;
-            }
-            else
-            {
-                _services.AddRange(result.Items);
-            }
-
-            _hasMoreData = _currentPage < result.TotalPages;
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add(string.Format(L["Dashboard_LoadServicesFailed"], ex.Message), Severity.Error);
-        }
-    }
-
-    private async Task LoadMoreAsync()
-    {
-        if (_loadingMore || !_hasMoreData) return;
-
-        _loadingMore = true;
-        StateHasChanged();
-
-        try
-        {
-            _currentPage++;
-            await LoadServicesAsync(resetList: false);
-        }
-        finally
-        {
-            _loadingMore = false;
-            StateHasChanged();
-        }
-    }
-
-    private async Task OnCategoryChanged()
-    {
-        // Ensure UI state is updated before proceeding
-        await InvokeAsync(StateHasChanged);
-        await Task.Yield();
-        
-        _initialLoading = true;
-        StateHasChanged();
-
-        try
-        {
-            await LoadServicesAsync(resetList: true);
-        }
-        finally
-        {
-            _initialLoading = false;
-            StateHasChanged();
-        }
-    }
-
-    private string GetCategoryDisplayName(string categoryKey) => categoryKey.ToLower() switch
-    {
-        "image" => L["Category_Image"],
-        "email" => L["Category_Email"],
-        "document" => L["Category_Document"],
-        "data" => L["Category_Data"],
-        "ai" => L["Category_AI"],
-        "other" => L["Category_Other"],
-        _ => categoryKey
-    };
-
-    private string GetCategoryIcon(string category) => category.ToLower() switch
-    {
-        "image" => Icons.Material.Filled.Image,
-        "email" => Icons.Material.Filled.Email,
-        "document" => Icons.Material.Filled.Description,
-        "data" => Icons.Material.Filled.DataObject,
-        "ai" => Icons.Material.Filled.Psychology,
-        _ => Icons.Material.Filled.Extension
-    };
-
-    public async ValueTask DisposeAsync()
-    {
-        try
-        {
-            if (_isObserverSetup)
-            {
-                await JSRuntime.InvokeVoidAsync("cleanupInfiniteScroll");
-            }
-        }
-        catch
-        {
-            // Ignore cleanup errors
-        }
-        
-        _dotNetRef?.Dispose();
+        Categories = await Catalog.GetCategoriesAsync(Http.RequestAborted);
+        Result = await Catalog.GetServicesPagedAsync(Current, 12, Category, !Managing, Http.RequestAborted);
     }
 }

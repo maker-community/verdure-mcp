@@ -6,27 +6,25 @@
 	</PropertyGroup>
 	<ItemGroup>
 		<!-- Aspire packages -->
+		<PackageVersion Include="YamlDotNet" Version="18.1.2" />
 		<PackageVersion Include="Aspire.Hosting.AppHost" Version="13.6.5" />
 		<PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="13.6.5" />
 		<PackageVersion Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="13.6.5" />
-		<!-- Microsoft AspNetCore packages (.NET 10 servicing: 10.0.x) -->
-		<PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.AspNetCore.Components.Authorization" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.Authentication" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
-		<!-- Microsoft EntityFrameworkCore packages (.NET 10 servicing: 10.0.x) -->
-		<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
-		<!-- Microsoft Extensions packages (.NET 10 servicing: 10.0.x) -->
-		<PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.Extensions.Localization" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+		<!-- Microsoft AspNetCore packages (.NET 11) -->
+		<PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" />
+		<PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.1" />
+		<PackageVersion Include="Microsoft.AspNetCore.Components.Authorization" Version="11.0.1" />
+		<PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.1" />
+		<PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
+		<!-- Microsoft EntityFrameworkCore packages (.NET 11) -->
+		<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
+		<PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
+		<PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1" />
+		<PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
+		<!-- Microsoft Extensions packages (.NET 11) -->
+		<PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.1" />
+		<PackageVersion Include="Microsoft.Extensions.Localization" Version="11.0.1" />
+		<PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
 		<PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.11.1" />
 		<!-- Microsoft.Extensions.AI（对话） -->
 		<PackageVersion Include="Microsoft.Extensions.AI" Version="10.11.1" />
@@ -38,14 +36,13 @@
 		<PackageVersion Include="Azure.AI.OpenAI" Version="2.9.0-beta.1" />
 		<!-- Email - MailKit is the most modern and recommended library for .NET -->
 		<PackageVersion Include="MailKit" Version="4.18.2" />
-		<!-- Background Jobs - Hangfire -->
 		<PackageVersion Include="Hangfire.Core" Version="1.8.25" />
 		<PackageVersion Include="Hangfire.AspNetCore" Version="1.8.25" />
 		<PackageVersion Include="Hangfire.PostgreSql" Version="1.21.1" />
-		<!-- MudBlazor -->
-		<PackageVersion Include="MudBlazor" Version="8.15.0" />
-		<!-- Npgsql packages -->
-		<PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+		<!-- Pin Hangfire's transitive dependency above the vulnerable 11.0.1 minimum. -->
+        <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
+        <!-- Npgsql packages -->
+		<PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
 		<!-- OpenTelemetry packages -->
 		<PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
 		<PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
@@ -57,15 +54,15 @@
 		<PackageVersion Include="Scalar.AspNetCore" Version="2.21.0" />
 		<PackageVersion Include="StackExchange.Redis" Version="2.10.1" />
 		<PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
-		<!-- 传递依赖固定：System.IdentityModel.Tokens.Jwt 引出的 Microsoft.Bcl.Cryptography 10.0.2 存在已知漏洞，固定到 10.0.x 最新 -->
-		<PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+		<!-- 传递依赖固定：System.IdentityModel.Tokens.Jwt 引出的 Microsoft.Bcl.Cryptography 10.0.2 存在已知漏洞，随 .NET 11 更新 -->
+		<PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
 		<!-- Image processing（SkiaSharp：MIT 许可，避免 SixLabors.ImageSharp 3.2+ 的商业授权要求） -->
 		<PackageVersion Include="SkiaSharp" Version="4.159.0" />
 		<PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
 		<!-- Test packages -->
 		<PackageVersion Include="coverlet.collector" Version="6.0.2" />
-		<PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.16" />
+		<PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.1" />
+		<PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="11.0.1" />
 		<PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
 		<PackageVersion Include="xunit" Version="2.9.2" />
 		<PackageVersion Include="xunit.runner.visualstudio" Version="2.8.2" />

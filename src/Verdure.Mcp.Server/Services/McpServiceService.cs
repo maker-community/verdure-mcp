@@ -6,20 +6,6 @@ using Verdure.Mcp.Shared.Models;
 namespace Verdure.Mcp.Server.Services;
 
 /// <summary>
-/// Interface for MCP service management
-/// </summary>
-public interface IMcpServiceService
-{
-    Task<List<McpServiceDto>> GetServicesAsync(string? category = null, bool enabledOnly = true, CancellationToken cancellationToken = default);
-    Task<PagedResult<McpServiceDto>> GetServicesPagedAsync(int page, int pageSize, string? category = null, bool enabledOnly = true, CancellationToken cancellationToken = default);
-    Task<McpServiceDto?> GetServiceAsync(Guid id, CancellationToken cancellationToken = default);
-    Task<List<McpCategoryDto>> GetCategoriesAsync(CancellationToken cancellationToken = default);
-    Task<McpServiceDto> CreateServiceAsync(McpServiceRequest request, string? userId, CancellationToken cancellationToken = default);
-    Task<McpServiceDto?> UpdateServiceAsync(Guid id, McpServiceRequest request, CancellationToken cancellationToken = default);
-    Task<bool> DeleteServiceAsync(Guid id, CancellationToken cancellationToken = default);
-}
-
-/// <summary>
 /// Service for managing MCP services
 /// </summary>
 public class McpServiceService : IMcpServiceService
@@ -35,7 +21,7 @@ public class McpServiceService : IMcpServiceService
 
     public async Task<List<McpServiceDto>> GetServicesAsync(string? category = null, bool enabledOnly = true, CancellationToken cancellationToken = default)
     {
-        var query = _dbContext.McpServices.AsQueryable();
+        var query = _dbContext.McpServices.AsNoTracking();
 
         if (enabledOnly)
         {
@@ -50,6 +36,7 @@ public class McpServiceService : IMcpServiceService
         var services = await query
             .OrderBy(s => s.DisplayOrder)
             .ThenBy(s => s.DisplayName)
+            .ThenBy(s => s.Id)
             .ToListAsync(cancellationToken);
 
         return services.Select(MapToDto).ToList();
@@ -57,7 +44,7 @@ public class McpServiceService : IMcpServiceService
 
     public async Task<PagedResult<McpServiceDto>> GetServicesPagedAsync(int page, int pageSize, string? category = null, bool enabledOnly = true, CancellationToken cancellationToken = default)
     {
-        var query = _dbContext.McpServices.AsQueryable();
+        var query = _dbContext.McpServices.AsNoTracking();
 
         if (enabledOnly)
         {
@@ -76,6 +63,7 @@ public class McpServiceService : IMcpServiceService
         var services = await query
             .OrderBy(s => s.DisplayOrder)
             .ThenBy(s => s.DisplayName)
+            .ThenBy(s => s.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
