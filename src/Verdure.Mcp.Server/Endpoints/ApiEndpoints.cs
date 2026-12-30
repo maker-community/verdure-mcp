@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
 using Verdure.Mcp.Infrastructure.Services;
 using Verdure.Mcp.Server.Services;
@@ -20,9 +21,10 @@ public static class ApiEndpoints
     private static void MapMcpServiceEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/mcp-services")
-            .WithTags("MCP Services");
+            .WithTags("MCP Services")
+            .RequireAuthorization();
 
-        // Get all services (public)
+        // Get all services
         group.MapGet("/", async (
             string? category,
             IMcpServiceService service,
@@ -35,10 +37,9 @@ public static class ApiEndpoints
                 Data = services
             });
         })
-        .WithName("GetMcpServices")
-        .AllowAnonymous();
+        .WithName("GetMcpServices");
 
-        // Get paginated services (public) - for scroll loading
+        // Get paginated services - for scroll loading
         group.MapGet("/paged", async (
             int page,
             int pageSize,
@@ -58,8 +59,7 @@ public static class ApiEndpoints
                 Data = result
             });
         })
-        .WithName("GetMcpServicesPaged")
-        .AllowAnonymous();
+        .WithName("GetMcpServicesPaged");
 
         // Get all services for admin (includes disabled) with pagination
         group.MapGet("/admin/paged", async (
@@ -84,7 +84,7 @@ public static class ApiEndpoints
         .WithName("GetMcpServicesPagedAdmin")
         .RequireAuthorization("AdminPolicy");
 
-        // Get categories (public)
+        // Get categories
         group.MapGet("/categories", async (
             IMcpServiceService service,
             CancellationToken cancellationToken) =>
@@ -96,17 +96,19 @@ public static class ApiEndpoints
                 Data = categories
             });
         })
-        .WithName("GetMcpCategories")
-        .AllowAnonymous();
+        .WithName("GetMcpCategories");
 
-        // Get single service (public)
+        // Get single service
         group.MapGet("/{id:guid}", async (
+            ClaimsPrincipal user,
+            IAuthorizationService authorization,
             Guid id,
             IMcpServiceService service,
             CancellationToken cancellationToken) =>
         {
             var result = await service.GetServiceAsync(id, cancellationToken);
-            if (result == null)
+            if (result == null || (!result.IsEnabled &&
+                !(await authorization.AuthorizeAsync(user, "AdminPolicy")).Succeeded))
             {
                 return Results.NotFound(new ApiResponse<McpServiceDto>
                 {
@@ -120,8 +122,7 @@ public static class ApiEndpoints
                 Data = result
             });
         })
-        .WithName("GetMcpService")
-        .AllowAnonymous();
+        .WithName("GetMcpService");
 
         // Create service (admin only)
         group.MapPost("/", async (
@@ -200,6 +201,7 @@ public static class ApiEndpoints
 
         // Get user tokens
         group.MapGet("/", async (
+            ImageQuota quota,
             ClaimsPrincipal user,
             ITokenValidationService tokenService,
             CancellationToken cancellationToken) =>
@@ -212,6 +214,7 @@ public static class ApiEndpoints
             }
 
             var tokens = await tokenService.GetUserTokensAsync(userId, cancellationToken);
+            var usage = await quota.ReadAsync(userId, cancellationToken);
             var dtos = tokens.Select(t => new ApiTokenDto
             {
                 Id = t.Id,
@@ -220,8 +223,8 @@ public static class ApiEndpoints
                 CreatedAt = t.CreatedAt,
                 ExpiresAt = t.ExpiresAt,
                 LastUsedAt = t.LastUsedAt,
-                DailyImageLimit = t.DailyImageLimit,
-                TodayImageCount = t.TodayImageCount
+                DailyImageLimit = usage.Limit,
+                TodayImageCount = usage.Used
             }).ToList();
 
             return Results.Ok(new ApiResponse<List<ApiTokenDto>>

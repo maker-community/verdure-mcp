@@ -14,7 +14,7 @@
 
 	<ItemGroup>
 	  <ProjectReference Include="..\..\Verdure.Mcp.Server\Verdure.Mcp.Server.csproj" />
-	  <ProjectReference Include="..\Verdure.Mcp.AppHost.ServiceDefaults\Verdure.Mcp.AppHost.ServiceDefaults.csproj" />
+	  <ProjectReference Include="..\Verdure.Mcp.AppHost.ServiceDefaults\Verdure.Mcp.AppHost.ServiceDefaults.csproj" IsAspireProjectResource="false" />
 	</ItemGroup>
 
 </Project>

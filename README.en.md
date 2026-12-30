@@ -5,7 +5,7 @@
 **A comprehensive MCP (Model Context Protocol) server with IoT device integration**
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![.NET](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-11.0-purple.svg)](https://dotnet.microsoft.com/)
 [![MCP](https://img.shields.io/badge/MCP-Compatible-green.svg)](https://modelcontextprotocol.io/)
 
 [Features](#-features) • [Quick Start](#-quick-start) • [Documentation](#-documentation) • [Architecture](#-architecture)
@@ -68,7 +68,7 @@ You can directly access our running Verdure MCP services:
 - **Live Push Notifications**: Send commands and messages to devices
 
 ### ⚙️ **Production-Ready Infrastructure**
-- **Async Processing**: Hangfire background job queue
+- **Async Processing**: PostgreSQL background job queue
 - **PostgreSQL Storage**: Robust data persistence
 - **Keycloak Integration**: Enterprise-grade authentication
 - **Role-Based Access**: Fine-grained permission control
@@ -95,11 +95,11 @@ You can directly access our running Verdure MCP services:
 
 ### Prerequisites
 
-- **.NET 10.0 SDK** or later
+- **.NET 11 SDK** or later
 - **PostgreSQL** database
 - **Alibaba Cloud Model Studio (DashScope) API key** (default image provider)
 - **Azure OpenAI** resource with DALL-E deployment (optional, used when `ImageGeneration:Provider=Azure`)
-- **Keycloak** server (optional, for production authentication)
+- **Keycloak** server for website login (authorization code with PKCE, callback URLs and audience)
 
 ### Installation
 
@@ -135,11 +135,12 @@ You can directly access our running Verdure MCP services:
    dotnet run
    ```
 
+   [Static SSR migration, Keycloak and network tests](docs/StaticSSR.md)
+
 6. **Verify installation**
    - Web UI: `http://localhost:5000`
    - Health check: `http://localhost:5000/health`
    - MCP endpoint: `http://localhost:5000/mcp`
-   - Hangfire dashboard: `http://localhost:5000/hangfire`
 
 ---
 
@@ -194,11 +195,11 @@ src/
 
 | Layer | Technologies |
 |-------|-------------|
-| **Backend** | ASP.NET Core 10.0, SignalR, Minimal APIs |
-| **Frontend** | Blazor WebAssembly, MudBlazor (Material Design) |
+| **Backend** | ASP.NET Core 11, SignalR, Minimal APIs |
+| **Frontend** | Blazor Static SSR, Razor, CSS |
 | **Database** | PostgreSQL, Entity Framework Core |
 | **Authentication** | Keycloak, JWT Bearer Tokens |
-| **Background Jobs** | Hangfire |
+| **Background Jobs** | PostgreSQL |
 | **AI Services** | Alibaba Cloud Model Studio (Tongyi Wanxiang), Azure OpenAI (DALL-E 3) as fallback |
 | **Email** | MailKit/SMTP |
 | **Containerization** | Docker, Docker Compose |
@@ -539,11 +540,6 @@ For production deployments, integrate with Keycloak for enterprise SSO:
   "Authentication": {
     "RequireToken": true,
     "TokenPrefix": "vtk_"
-  },
-  
-  "Hangfire": {
-    "DashboardPath": "/hangfire",
-    "WorkerCount": 5
   }
 }
 ```
@@ -629,7 +625,6 @@ docker run -d \
 - [ ] Set up database backups
 - [ ] Configure logging and monitoring
 - [ ] Use reverse proxy (nginx/Caddy) for SSL termination
-- [ ] Limit Hangfire dashboard access
 - [ ] Review CORS settings
 
 ---
@@ -713,13 +708,12 @@ response = client.messages.create(
 
 ## 🔄 Async Processing
 
-When the `X-User-Id` header is present in requests, **image generation tasks** are processed asynchronously using Hangfire.
+When the `X-User-Id` header is present in requests, **image generation tasks** are processed asynchronously using PostgreSQL.
 
 ### Benefits
 - ✅ Non-blocking API responses
 - ✅ Retry logic for failed tasks
 - ✅ Progress tracking via task ID
-- ✅ Background job monitoring (Hangfire dashboard)
 
 ### Usage Example
 
@@ -770,7 +764,6 @@ curl -X POST http://localhost:5000/mcp \
 ### Network Security
 - **CORS configuration**: Restrictive CORS policies
 - **HTTPS enforcement**: Production mode requires HTTPS
-- **Rate limiting**: Configurable request throttling (Hangfire)
 
 ---
 

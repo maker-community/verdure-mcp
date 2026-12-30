@@ -5,7 +5,7 @@
 **功能全面的 MCP (模型上下文协议) 服务器，支持物联网设备集成**
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![.NET](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-11.0-purple.svg)](https://dotnet.microsoft.com/)
 [![MCP](https://img.shields.io/badge/MCP-Compatible-green.svg)](https://modelcontextprotocol.io/)
 
 [功能特性](#-功能特性) • [快速开始](#-快速开始) • [文档](#-文档) • [系统架构](#-系统架构)
@@ -68,7 +68,7 @@
 - **实时推送通知**：向设备发送命令和消息
 
 ### ⚙️ **生产就绪的基础设施**
-- **异步处理**：Hangfire 后台作业队列
+- **异步处理**：PostgreSQL 后台作业队列
 - **PostgreSQL 存储**：强大的数据持久化
 - **Keycloak 集成**：企业级身份验证
 - **基于角色的访问**：细粒度权限控制
@@ -95,11 +95,11 @@
 
 ### 前置要求
 
-- **.NET 10.0 SDK** 或更高版本
+- **.NET 11 SDK** 或更高版本
 - **PostgreSQL** 数据库
 - **阿里云百炼（DashScope）API Key**（默认用于图像生成）
 - **Azure OpenAI** 资源和 DALL-E 部署（可选，`ImageGeneration:Provider=Azure` 时使用）
-- **Keycloak** 服务器（可选，用于生产环境身份验证）
+- **Keycloak** 服务器（网站登录需配置授权码、PKCE、回调与受众）
 
 ### 安装步骤
 
@@ -135,19 +135,12 @@
    dotnet run
    ```
 
-   > **前端白屏 / 一直停在「正在加载…」？**
-   > 这是 Blazor WebAssembly 的静态资源清单缓存不一致（`_framework` 下的 `dotnet.js` 与实际 `.wasm` 哈希不匹配，浏览器拿到 404）。
-   > 先执行一次清理再启动即可：
-   > ```bash
-   > dotnet clean && dotnet run
-   > ```
-   > 若仍有问题，删除 `src/Verdure.Mcp.Web/{bin,obj}` 和 `src/Verdure.Mcp.Server/{bin,obj}` 后重试。生产部署用 `dotnet publish` 产物，不存在该问题。
+   [Static SSR 迁移、Keycloak 配置与弱网测试](docs/StaticSSR.md)
 
 6. **验证安装**
    - Web 界面：`http://localhost:5000`
    - 健康检查：`http://localhost:5000/health`
    - MCP 端点：`http://localhost:5000/mcp`
-   - Hangfire 仪表板：`http://localhost:5000/hangfire`
 
 ---
 
@@ -202,11 +195,11 @@ src/
 
 | 层级 | 技术 |
 |------|------|
-| **后端** | ASP.NET Core 10.0, SignalR, Minimal APIs |
-| **前端** | Blazor WebAssembly, MudBlazor (Material Design) |
+| **后端** | ASP.NET Core 11, SignalR, Minimal APIs |
+| **前端** | Blazor Static SSR, Razor, CSS |
 | **数据库** | PostgreSQL, Entity Framework Core |
 | **身份验证** | Keycloak, JWT Bearer Tokens |
-| **后台作业** | Hangfire |
+| **后台作业** | PostgreSQL |
 | **AI 服务** | 阿里云百炼（通义万相 文生图）、Azure OpenAI (DALL-E 3)（可切换） |
 | **邮件** | MailKit/SMTP |
 | **容器化** | Docker, Docker Compose |
@@ -562,11 +555,6 @@ String url = "ws://server.com/hub/device?access_token=vtk_你的令牌";
   "Authentication": {
     "RequireToken": true,
     "TokenPrefix": "vtk_"
-  },
-  
-  "Hangfire": {
-    "DashboardPath": "/hangfire",
-    "WorkerCount": 5
   }
 }
 ```
@@ -652,7 +640,6 @@ docker run -d \
 - [ ] 设置数据库备份
 - [ ] 配置日志记录和监控
 - [ ] 使用反向代理（nginx/Caddy）进行 SSL 终止
-- [ ] 限制 Hangfire 仪表板访问
 - [ ] 检查 CORS 设置
 
 ---
@@ -736,13 +723,12 @@ response = client.messages.create(
 
 ## 🔄 异步处理
 
-当请求中存在 `X-User-Id` 头时，**图像生成任务** 将使用 Hangfire 异步处理。
+当请求中存在 `X-User-Id` 头时，**图像生成任务** 将使用 PostgreSQL 异步处理。
 
 ### 优势
 - ✅ 非阻塞 API 响应
 - ✅ 失败任务的重试逻辑
 - ✅ 通过任务 ID 跟踪进度
-- ✅ 后台作业监控（Hangfire 仪表板）
 
 ### 使用示例
 
@@ -793,7 +779,6 @@ curl -X POST http://localhost:5000/mcp \
 ### 网络安全
 - **CORS 配置**：限制性 CORS 策略
 - **HTTPS 强制**：生产模式需要 HTTPS
-- **速率限制**：可配置的请求节流（Hangfire）
 
 ---
 
@@ -862,4 +847,3 @@ curl -X POST http://localhost:5000/mcp \
 [报告 Bug](https://github.com/maker-community/verdure-mcp/issues) • [请求功能](https://github.com/maker-community/verdure-mcp/issues) • [🏠 返回顶部](#-verdure-mcp-server)
 
 </div>
-

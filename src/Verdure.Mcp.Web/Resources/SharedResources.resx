@@ -194,16 +194,16 @@
     <value>Technical Architecture</value>
   </data>
   <data name="Index_ArchItem1" xml:space="preserve">
-    <value>Built on .NET 10.0 and MCP protocol</value>
+    <value>Built on .NET 11 and MCP protocol</value>
   </data>
   <data name="Index_ArchItem2" xml:space="preserve">
-    <value>Blazor WebAssembly frontend + Web API backend separation architecture</value>
+    <value>Blazor Static SSR + Web API</value>
   </data>
   <data name="Index_ArchItem3" xml:space="preserve">
     <value>PostgreSQL database storage</value>
   </data>
   <data name="Index_ArchItem4" xml:space="preserve">
-    <value>Hangfire background task processing</value>
+    <value>PostgreSQL background task processing</value>
   </data>
   <data name="Index_ArchItem5" xml:space="preserve">
     <value>Bearer Token authentication mechanism</value>
@@ -355,7 +355,7 @@
     <value>Create and manage your API keys for accessing MCP services</value>
   </data>
   <data name="Tokens_Notice" xml:space="preserve">
-    <value>Note: Each key has a default validity period of 30 days and a daily image generation limit of 10 times. Please keep your key safe, it will only be shown once after creation.</value>
+    <value>All keys share the daily image quota, including queued and running tasks. It resets at midnight Beijing time. Keys expire after 30 days by default and are shown only once.</value>
   </data>
   <data name="Tokens_CreateNew" xml:space="preserve">
     <value>Create New Key</value>

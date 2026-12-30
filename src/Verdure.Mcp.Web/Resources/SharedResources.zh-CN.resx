@@ -61,13 +61,13 @@
 
   <!-- Application -->
   <data name="AppTitle" xml:space="preserve">
-    <value>Verdure MCP - 开源 MCP 服务平台</value>
+    <value>绿荫工具桥 · Verdure MCP</value>
   </data>
   <data name="AppName" xml:space="preserve">
     <value>Verdure MCP</value>
   </data>
   <data name="PlatformName" xml:space="preserve">
-    <value>Verdure MCP 服务平台</value>
+    <value>绿荫工具桥</value>
   </data>
 
   <!-- Common -->
@@ -149,10 +149,10 @@
 
   <!-- Index Page -->
   <data name="Index_HeroTitle" xml:space="preserve">
-    <value>Verdure MCP 服务平台</value>
+    <value>绿荫工具桥</value>
   </data>
   <data name="Index_HeroSubtitle" xml:space="preserve">
-    <value>开源的 MCP 服务提供平台</value>
+    <value>连接 AI 助手与日常工具的开源 MCP 平台</value>
   </data>
   <data name="Index_HeroDescription" xml:space="preserve">
     <value>为 AI 助手提供丰富的工具能力扩展，支持图片生成、邮件发送等多种功能。基于 MCP 协议，轻松集成到 Claude、ChatGPT 等主流 AI 平台。</value>
@@ -194,16 +194,16 @@
     <value>技术架构</value>
   </data>
   <data name="Index_ArchItem1" xml:space="preserve">
-    <value>基于 .NET 10.0 和 MCP 协议实现</value>
+    <value>基于 .NET 11 和 MCP 协议实现</value>
   </data>
   <data name="Index_ArchItem2" xml:space="preserve">
-    <value>Blazor WebAssembly 前端 + Web API 后端分离架构</value>
+    <value>Blazor Static SSR + Web API</value>
   </data>
   <data name="Index_ArchItem3" xml:space="preserve">
     <value>PostgreSQL 数据库存储</value>
   </data>
   <data name="Index_ArchItem4" xml:space="preserve">
-    <value>Hangfire 后台任务处理</value>
+    <value>PostgreSQL 后台任务处理</value>
   </data>
   <data name="Index_ArchItem5" xml:space="preserve">
     <value>Bearer Token 认证机制</value>
@@ -314,7 +314,7 @@
 
   <!-- Dashboard -->
   <data name="Dashboard_PageTitle" xml:space="preserve">
-    <value>MCP 广场 - Verdure MCP 服务平台</value>
+    <value>MCP 广场 - 绿荫工具桥</value>
   </data>
   <data name="Dashboard_Title" xml:space="preserve">
     <value>MCP 服务广场</value>
@@ -346,7 +346,7 @@
 
   <!-- Tokens -->
   <data name="Tokens_PageTitle" xml:space="preserve">
-    <value>API 密钥 - Verdure MCP 服务平台</value>
+    <value>API 密钥 - 绿荫工具桥</value>
   </data>
   <data name="Tokens_Title" xml:space="preserve">
     <value>API 密钥管理</value>
@@ -355,7 +355,7 @@
     <value>创建和管理您的 API 密钥，用于访问 MCP 服务</value>
   </data>
   <data name="Tokens_Notice" xml:space="preserve">
-    <value>注意：每个密钥默认有效期为 30 天，每日图片生成限额为 10 次。请妥善保管您的密钥，创建后将只显示一次。</value>
+    <value>所有密钥共享账号每日生图额度，排队和处理中任务计入用量，北京时间 00:00 重置。密钥默认有效期 30 天，仅在创建时显示一次。</value>
   </data>
   <data name="Tokens_CreateNew" xml:space="preserve">
     <value>创建新密钥</value>
@@ -440,7 +440,7 @@
 
   <!-- Profile -->
   <data name="Profile_PageTitle" xml:space="preserve">
-    <value>个人中心 - Verdure MCP 服务平台</value>
+    <value>个人中心 - 绿荫工具桥</value>
   </data>
   <data name="Profile_Title" xml:space="preserve">
     <value>个人中心</value>
@@ -472,13 +472,13 @@
 
   <!-- Support -->
   <data name="Support_PageTitle" xml:space="preserve">
-    <value>支持我 - Verdure MCP 服务平台</value>
+    <value>支持我 - 绿荫工具桥</value>
   </data>
   <data name="Support_Title" xml:space="preserve">
     <value>支持我</value>
   </data>
   <data name="Support_Subtitle" xml:space="preserve">
-    <value>感谢您使用 Verdure MCP 服务平台！如果您觉得这个项目对您有帮助，不妨通过以下方式支持一下我的开发工作。</value>
+    <value>感谢您使用 绿荫工具桥！如果您觉得这个项目对您有帮助，不妨通过以下方式支持一下我的开发工作。</value>
   </data>
   <data name="Support_FollowBilibili" xml:space="preserve">
     <value>关注 B站</value>
@@ -563,7 +563,7 @@
 
   <!-- Service Details -->
   <data name="ServiceDetails_PageTitle" xml:space="preserve">
-    <value>{0} - Verdure MCP 服务平台</value>
+    <value>{0} - 绿荫工具桥</value>
   </data>
   <data name="ServiceDetails_NotFound" xml:space="preserve">
     <value>服务未找到</value>
@@ -657,7 +657,7 @@
 
   <!-- Logout Page -->
   <data name="Logout_PageTitle" xml:space="preserve">
-    <value>退出登录 - Verdure MCP 服务平台</value>
+    <value>退出登录 - 绿荫工具桥</value>
   </data>
   <data name="Logout_Title" xml:space="preserve">
     <value>正在退出登录...</value>
@@ -668,7 +668,7 @@
 
   <!-- Admin Services -->
   <data name="AdminServices_PageTitle" xml:space="preserve">
-    <value>MCP 服务管理 - Verdure MCP 服务平台</value>
+    <value>MCP 服务管理 - 绿荫工具桥</value>
   </data>
   <data name="AdminServices_Title" xml:space="preserve">
     <value>MCP 服务管理</value>
@@ -733,7 +733,7 @@
 
   <!-- Admin Users -->
   <data name="AdminUsers_PageTitle" xml:space="preserve">
-    <value>用户管理 - Verdure MCP 服务平台</value>
+    <value>用户管理 - 绿荫工具桥</value>
   </data>
   <data name="AdminUsers_Title" xml:space="preserve">
     <value>用户管理</value>

@@ -1,23 +1,21 @@
 # Verdure MCP Server - Single Image Dockerfile
-# This Dockerfile builds a single image containing both the API and Blazor WebAssembly frontend
+# This Dockerfile builds a single image containing both the API and Blazor Static SSR frontend
 # Optimized for minimal image size using Alpine Linux
 
 # Stage 1: Base runtime image (Alpine for minimal size)
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS base
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine AS base
 WORKDIR /app
 EXPOSE 8080
 
 # Install required tools for Alpine Linux:
 # - curl: for health checks
-# - brotli: for Brotli compression (.br files)
-# - gzip: for Gzip compression (.gz files)
 # - icu-libs: for globalization support (.NET requires ICU)
 # - tzdata: for timezone support
 # - ffmpeg: TTS 音频转码（DeepSeek 输出 wav -> 设备端 ogg/opus）
-RUN apk add --no-cache curl brotli gzip icu-libs tzdata ffmpeg
+RUN apk add --no-cache curl icu-libs tzdata ffmpeg
 
 # Stage 2: Build image
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 
@@ -76,7 +74,7 @@ ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8080/api/health || exit 1
+    CMD curl -f http://localhost:8080/health || exit 1
 
-# Entry point - use custom script to handle mounted config files
+# Entry point
 ENTRYPOINT ["/entrypoint.sh"]

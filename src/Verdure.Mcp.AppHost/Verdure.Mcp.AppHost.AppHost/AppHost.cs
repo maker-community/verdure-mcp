@@ -11,8 +11,7 @@ var postgres = builder.AddPostgres("postgres")
 
 var verdureMcpDb = postgres.AddDatabase("DefaultConnection");
 
-// Add API service (now includes Blazor WebAssembly static files)
-// The API project references the Web project, so Blazor WASM will be served from the API
+// The API hosts the static SSR website in the same process.
 builder.AddProject<Projects.Verdure_Mcp_Server>("api")
     .WithReference(verdureMcpDb)
     .WaitFor(postgres)

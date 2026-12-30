@@ -24,7 +24,9 @@ public class AzureOpenAISettings
 /// </summary>
 public class ImageGenerationResult
 {
+    public bool OutcomeUnknown { get; set; }
     public bool Success { get; set; }
+    public bool PreferStoredUrl { get; set; }
     public string? ImageBase64 { get; set; }
     public string? ImageUrl { get; set; }
     public string? ErrorMessage { get; set; }

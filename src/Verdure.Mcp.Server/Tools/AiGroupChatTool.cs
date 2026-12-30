@@ -165,8 +165,9 @@ public class AiGroupChatTool
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         // Enqueue background job for agent processing
+        var account = Verdure.Mcp.Infrastructure.Services.ImageQuota.Account(_httpContextAccessor.HttpContext?.User);
         var jobId = _backgroundJobClient.Enqueue<ChatMessageBackgroundJob>(
-            job => job.ProcessChatMessageAsync(chatRoomId, userMessage.Id, userId, CancellationToken.None));
+            job => job.ProcessAccountMessageAsync(chatRoomId, userMessage.Id, userId, account, CancellationToken.None));
 
         _logger.LogInformation(
             "User message saved and background job enqueued: messageId={MessageId}, jobId={JobId}",

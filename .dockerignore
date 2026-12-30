@@ -56,3 +56,27 @@ logs/
 appsettings.Development.json
 appsettings.*.json
 !appsettings.json
+
+.venv/
+**/.env
+**/.env.*
+**/*.env
+**/appsettings.*.json
+**/*.pfx
+**/*.pem
+**/*.key
+**/generated-images/
+
+# Local secrets and database backups
+**/*.secret.yaml
+**/*.secret.yml
+**/values.local.yaml
+**/values.local.yml
+**/values.*.private.yaml
+**/secrets.yaml
+**/secrets.yml
+**/*.p12
+**/*.kubeconfig
+**/*.dump
+**/*.backup
+**/generated-audio/

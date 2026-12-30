@@ -1,0 +1,84 @@
+@{
+    var zh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+    var user = Context.User;
+    var path = Context.Request.Path + Context.Request.QueryString;
+    var theme = Context.Request.Cookies["mcp.theme"] ?? "auto";
+}
+<PageTitle>@L["AppTitle"]</PageTitle>
+<header><div class="bar">
+    @if (!Landing)
+    {
+        <label for="drawer" class="toggle" title="@L["Nav_Navigation"]">
+            <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </label>
+    }
+    <a class="brand" href="/"><img src="_content/Verdure.Mcp.Web/brand/mark.svg?v=2" width="40" height="35" alt="" />@T("绿荫工具桥","Verdure MCP")</a>
+    @if (Landing)
+    {
+        <nav aria-label="@L["Nav_Navigation"]">
+            <a href="#features">@T("功能","Features")</a>
+            <a href="#architecture">@L["Index_TechArchitecture"]</a>
+            <a href="#quickstart">@L["Index_QuickStart"]</a>
+            <a href="#community">@T("社区","Community")</a>
+        </nav>
+    }
+    <div class="utils">
+        <details class="language" name="top">
+            <summary aria-label="@T("语言","Language")" title="@T("语言","Language")"><Glyph Name="globe" Size="19" /><span>@(zh ? "中文" : "EN")</span></summary>
+            <form class="menu" method="post" action="/language">
+                <AntiforgeryToken />
+                <input type="hidden" name="path" value="@path" />
+                @foreach (var (lang, label) in new[] { ("zh-CN", "简体中文"), ("en-US", "English") })
+                {
+                    var current = zh == (lang == "zh-CN");
+                    <button name="culture" value="@lang" lang="@lang" aria-pressed="@(current ? "true" : "false")">@label
+                        @if (current) { <Glyph Name="check" /> }
+                    </button>
+                }
+            </form>
+        </details>
+        <details class="appearance" name="top">
+            <summary aria-label="@T("外观","Appearance")" title="@T("外观","Appearance")">
+                @if (theme == "auto")
+                {
+                    <span class="day"><Glyph Name="light" Size="20" /></span>
+                    <span class="night"><Glyph Name="dark" Size="20" /></span>
+                }
+                else { <Glyph Name="@theme" Size="20" /> }
+            </summary>
+            <form class="menu" method="post" action="/language">
+                <AntiforgeryToken />
+                <input type="hidden" name="path" value="@path" />
+                @foreach (var (key, label) in new[] { ("light",zh ? "明亮":"Light"), ("dark",zh ? "暗色":"Dark"), ("auto",zh ? "跟随系统":"System") })
+                {
+                    <button name="theme" value="@key" aria-pressed="@(theme == key ? "true" : "false")"><Glyph Name="@key" />@label
+                        @if (key == theme) { <Glyph Name="check" /> }
+                    </button>
+                }
+            </form>
+        </details>
+        @if (Landing && user.Identity?.IsAuthenticated == true)
+        {
+            <a class="button" href="/dashboard">@L["Index_EnterConsole"]</a>
+        }
+        else if (user.Identity?.IsAuthenticated == true)
+        {
+            <details name="top">
+                <summary class="account" aria-label="@(zh ? "账户" : "Account")"><Glyph Name="user" /><span>@user.Identity.Name</span></summary>
+                <div class="menu">
+                    <a href="/profile">@(zh ? "个人中心" : "Profile")</a>
+                    @if (user.Claims.Any(c => c.Type == ClaimTypes.Role && c.Value.Equals("admin", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        <a href="/admin/services">@(zh ? "管理服务" : "Admin")</a>
+                    }
+                    <a href="/logout">@(zh ? "退出" : "Logout")</a>
+                </div>
+            </details>
+        }
+        else { <a class="button" href="/authentication/login">@(zh ? "登录" : "Sign in")</a> }
+    </div>
+</div></header>
+@code {
+    [Parameter] public bool Landing { get; set; }
+    private HttpContext Context => Http;
+}

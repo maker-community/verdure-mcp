@@ -27,6 +27,11 @@ internal static class AuthenticationExtensions
         logger ??= context.HttpContext.RequestServices
             .GetRequiredService<ILogger<Program>>();
 
+        return MapRoles(identity, clientId, logger);
+    }
+
+    internal static Task MapRoles(ClaimsIdentity identity, string? clientId, ILogger logger)
+    {
         try
         {
             // 1. Extract resource_access roles (client-specific roles)

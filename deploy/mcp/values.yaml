@@ -1,0 +1,8 @@
+image: gilzhang/verdure-mcp-server:v1.2.2
+host: mcp.verdure-hiro.cn
+node: ""
+path: /mnt/verdure-data/verdure-mcp
+imageApi:
+  secretName: ""
+  baseUrl: https://jp-chatapi.bwliangc.com/v1
+  model: gpt-image-2.6

@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.DataProtection;
 using Hangfire;
 using Hangfire.PostgreSql;
+using Verdure.Mcp.Shared.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -27,6 +29,18 @@ using Verdure.Mcp.Server.Tools;
 using Verdure.Mcp.Server.Utils;
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration["KeysDirectory"] is { Length: > 0 } keysDirectory)
+{
+    var keys = new DirectoryInfo(keysDirectory);
+    var webRoot = builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
+    if (!Path.IsPathFullyQualified(keysDirectory) ||
+        !Path.IsPathRooted(Path.GetRelativePath(webRoot, keys.FullName)) &&
+        !Path.GetRelativePath(webRoot, keys.FullName).StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        throw new InvalidOperationException("KeysDirectory must be an absolute path outside wwwroot.");
+    builder.Services.AddDataProtection()
+        .SetApplicationName("Verdure.Mcp.Server")
+        .PersistKeysToFileSystem(keys);
+}
 
 // 本地私密配置（含 API Key），已在 .gitignore 中忽略，不存在时自动跳过
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
@@ -45,21 +59,30 @@ builder.Services.Configure<TokenValidationSettings>(
 builder.Services.Configure<ImageStorageSettings>(
     builder.Configuration.GetSection(ImageStorageSettings.SectionName));
 
-// Add database context
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+// Respect explicit pool limits supplied by deployment.
+var dbSettings = new Npgsql.NpgsqlConnectionStringBuilder(
+    builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("DefaultConnection is required."));
+if (!dbSettings.ShouldSerialize("Maximum Pool Size")) dbSettings.MaxPoolSize = 15;
+if (!dbSettings.ShouldSerialize("Connection Idle Lifetime")) dbSettings.ConnectionIdleLifetime = 120;
+dbSettings.ApplicationName ??= "Verdure.Mcp";
+var connectionString = dbSettings.ConnectionString;
 builder.Services.AddDbContext<McpDbContext>(options =>
     options.UseNpgsql(connectionString,
         b => b.MigrationsAssembly("Verdure.Mcp.Server")));
 
-// Add Hangfire services
 builder.Services.AddHangfire(config => config
     .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
     .UseSimpleAssemblyNameTypeSerializer()
     .UseRecommendedSerializerSettings()
-    .UsePostgreSqlStorage(options =>
-        options.UseNpgsqlConnection(connectionString)));
-
-builder.Services.AddHangfireServer();
+    .UsePostgreSqlStorage(storage => storage.UseNpgsqlConnection(connectionString),
+        new PostgreSqlStorageOptions { QueuePollInterval = TimeSpan.FromSeconds(5) }));
+builder.Services.AddHangfireServer(options =>
+{
+    options.WorkerCount = builder.Configuration.GetValue("Hangfire:WorkerCount", 2);
+    // MusicTool schedules device playback one second after the response.
+    options.SchedulePollingInterval = TimeSpan.FromSeconds(1);
+});
 
 // Add HTTP context accessor
 builder.Services.AddHttpContextAccessor();
@@ -71,7 +94,15 @@ builder.Services.Configure<ImageGenerationSettings>(
 builder.Services.AddHttpClient();
 
 var imageGenerationProvider = builder.Configuration[$"{ImageGenerationSettings.SectionName}:Provider"] ?? "Alibaba";
-if (string.Equals(imageGenerationProvider, "Azure", StringComparison.OrdinalIgnoreCase))
+if (string.Equals(imageGenerationProvider, "OpenAICompatible", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddHttpClient<IImageGenerationService, OpenAICompatibleImageService>(client =>
+    {
+        client.Timeout = TimeSpan.FromMinutes(5);
+        client.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+    }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+}
+else if (string.Equals(imageGenerationProvider, "Azure", StringComparison.OrdinalIgnoreCase))
 {
     builder.Services.AddScoped<IImageGenerationService, ImageGenerationService>();
 }
@@ -80,6 +111,7 @@ else
     builder.Services.AddScoped<IImageGenerationService, AlibabaImageGenerationService>();
 }
 builder.Services.AddScoped<IEmailService, EmailService>();
+builder.Services.AddScoped<ImageQuota>();
 builder.Services.AddScoped<ITokenValidationService, TokenValidationService>();
 builder.Services.AddScoped<IMcpServiceService, McpServiceService>();
 builder.Services.AddScoped<IImageStorageService, ImageStorageService>();
@@ -182,76 +214,79 @@ builder.Services.AddOpenApi();
 
 // Configure Keycloak JWT authentication
 var keycloakSettings = builder.Configuration.GetSection(KeycloakSettings.SectionName).Get<KeycloakSettings>();
-if (keycloakSettings != null && !string.IsNullOrEmpty(keycloakSettings.Authority))
-{
-    builder.Services.AddAuthentication(options =>
-        {
-            // Use policy selector as the default authenticate scheme so each request
-            // will execute the selector to choose JwtBearer or ApiToken.
-            options.DefaultAuthenticateScheme = "McpSelector";
-            options.DefaultScheme = "McpSelector";
-            // Keep JwtBearer as the default challenge so WWW-Authenticate remains Bearer when needed
-            options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
-        })
-        .AddJwtBearer(options =>
-    {
-        options.Authority = keycloakSettings.RealmAuthority;
-        options.Audience = keycloakSettings.Audience ?? keycloakSettings.ClientId;
-        options.RequireHttpsMetadata = keycloakSettings.RequireHttpsMetadata;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true
-        };
+if (keycloakSettings == null || string.IsNullOrWhiteSpace(keycloakSettings.RealmAuthority) ||
+    string.IsNullOrWhiteSpace(keycloakSettings.ClientId))
+    throw new InvalidOperationException("Configure Keycloak Authority, Realm and ClientId.");
 
-        options.Events = new JwtBearerEvents
-        {
-            OnTokenValidated = context =>
-            {
-                var logger = context.HttpContext.RequestServices
-                    .GetRequiredService<ILogger<Program>>();
-                return AuthenticationExtensions.MapKeycloakRolesToStandardRoles(
-                    context,
-                    clientId: keycloakSettings.ClientId,
-                    logger: logger);
-            }
-        };
+Website.Configure(builder.Services, keycloakSettings);
+builder.Services.AddAuthentication(options =>
+    {
+        // Use policy selector as the default authenticate scheme so each request
+        // will use the website cookie, JWT or API token as appropriate.
+        options.DefaultAuthenticateScheme = "McpSelector";
+        options.DefaultScheme = "McpSelector";
+        // Only website endpoints may challenge with the browser cookie scheme.
+        options.DefaultChallengeScheme = "McpSelector";
     })
-    // API token scheme (custom handler)
-    .AddScheme<AuthenticationSchemeOptions, ApiTokenAuthenticationHandler>("ApiToken", options => { })
-    // Policy scheme: choose which underlying scheme to use based on request path
-    .AddPolicyScheme("McpSelector", "MCP selector", options =>
+    .AddJwtBearer(options =>
+{
+    options.Authority = keycloakSettings.RealmAuthority;
+    options.Audience = keycloakSettings.Audience ?? keycloakSettings.ClientId;
+    options.RequireHttpsMetadata = keycloakSettings.RequireHttpsMetadata;
+    options.TokenValidationParameters = new TokenValidationParameters
     {
-        options.ForwardDefaultSelector = context =>
-        {
-            // 归一化路径：去掉尾部斜杠，兼容 /mcp、/mcp/、/{category}/mcp、/{category}/mcp/
-            // 以及 MCP 传输可能扩展的子路径（如 /mcp/sse、/mcp/message）
-            var path = (context.Request.Path.Value ?? string.Empty).TrimEnd('/');
-            if (path.Equals("/mcp", StringComparison.OrdinalIgnoreCase) ||
-                path.EndsWith("/mcp", StringComparison.OrdinalIgnoreCase) ||
-                path.Contains("/mcp/", StringComparison.OrdinalIgnoreCase))
-            {
-                return "ApiToken";
-            }
-            // Otherwise use JWT Bearer for admin/API endpoints
-            return JwtBearerDefaults.AuthenticationScheme;
-        };
-    });
+        ValidateIssuer = true,
+        ValidateAudience = true,
+        ValidateLifetime = true,
+        ValidateIssuerSigningKey = true
+    };
 
-    // Configure authorization with case-insensitive role policy
-    builder.Services.AddAuthorization(options =>
+    options.Events = new JwtBearerEvents
     {
-        options.AddPolicy("AdminPolicy", policy =>
-            policy.RequireAssertion(context =>
-                context.User.IsInRole("admin") ||
-                context.User.IsInRole("Admin") ||
-                context.User.Claims.Any(c =>
-                    c.Type == System.Security.Claims.ClaimTypes.Role &&
-                    c.Value.Equals("admin", StringComparison.OrdinalIgnoreCase))));
-    });
-}
+        OnTokenValidated = context =>
+        {
+            var logger = context.HttpContext.RequestServices
+                .GetRequiredService<ILogger<Program>>();
+            return AuthenticationExtensions.MapKeycloakRolesToStandardRoles(
+                context,
+                clientId: keycloakSettings.ClientId,
+                logger: logger);
+        }
+    };
+})
+// API token scheme (custom handler)
+.AddScheme<AuthenticationSchemeOptions, ApiTokenAuthenticationHandler>("ApiToken", options => { })
+// Policy scheme: choose which underlying scheme to use based on request path
+.AddPolicyScheme("McpSelector", "MCP selector", options =>
+{
+    options.ForwardDefaultSelector = context =>
+    {
+        if (context.GetEndpoint()?.Metadata.GetMetadata<Website>() != null) return Website.Cookie;
+        // 归一化路径：去掉尾部斜杠，兼容 /mcp、/mcp/、/{category}/mcp、/{category}/mcp/
+        // 以及 MCP 传输可能扩展的子路径（如 /mcp/sse、/mcp/message）
+        var path = (context.Request.Path.Value ?? string.Empty).TrimEnd('/');
+        if (path.Equals("/mcp", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith("/mcp", StringComparison.OrdinalIgnoreCase) ||
+            path.Contains("/mcp/", StringComparison.OrdinalIgnoreCase))
+        {
+            return "ApiToken";
+        }
+        // Otherwise use JWT Bearer for admin/API endpoints
+        return JwtBearerDefaults.AuthenticationScheme;
+    };
+});
+
+// Configure authorization with case-insensitive role policy
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("AdminPolicy", policy =>
+        policy.RequireAuthenticatedUser().RequireAssertion(context =>
+            context.User.IsInRole("admin") ||
+            context.User.IsInRole("Admin") ||
+            context.User.Claims.Any(c =>
+                c.Type == System.Security.Claims.ClaimTypes.Role &&
+                c.Value.Equals("admin", StringComparison.OrdinalIgnoreCase))));
+});
 
 // Add OpenTelemetry
 builder.Services.AddOpenTelemetry()
@@ -265,27 +300,28 @@ builder.Services.AddOpenTelemetry()
         .AddHttpClientInstrumentation())
     .WithLogging();
 
-// 响应压缩：Blazor WASM 首屏依赖的静态资源由 UseStaticFiles 直接提供，
-// 此前是未压缩传输（MudBlazor.min.css 610KB、AuthenticationService.js 292KB、MudBlazor.min.js 75KB）。
-// _framework 下的 .br/.gz 预压缩资源会带 Content-Encoding 头，压缩中间件会自动跳过，不会重复压缩。
 builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;
     options.Providers.Add<BrotliCompressionProvider>();
     options.Providers.Add<GzipCompressionProvider>();
-    // 补充默认未覆盖的类型：application/wasm 用于 _framework 兜底，image/svg+xml 用于 MudBlazor 图标
-    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
-    [
-        "application/wasm",
-        "image/svg+xml"
-    ]);
 });
 builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
     options.Level = CompressionLevel.Fastest);
 builder.Services.Configure<GzipCompressionProviderOptions>(options =>
     options.Level = CompressionLevel.Fastest);
 
+// Trust forwarded protocol only from a configured reverse proxy.
+if (builder.Configuration["Website:KnownProxy"] is string proxy)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
+        options.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+    });
+}
 var app = builder.Build();
+if (builder.Configuration["Website:KnownProxy"] != null) app.UseForwardedHeaders();
 
 // Log version information at startup
 var logger = app.Services.GetRequiredService<ILogger<Program>>();
@@ -310,7 +346,8 @@ using (var scope = app.Services.CreateScope())
     }
     catch (Exception ex)
     {
-        app.Logger.LogWarning(ex, "Could not apply migrations. Database may not be available or migrations may not exist yet.");
+        app.Logger.LogCritical(ex, "Could not apply database migrations.");
+        throw;
     }
 
     // Seed AI group chat data in development environment
@@ -331,28 +368,34 @@ using (var scope = app.Services.CreateScope())
 
 // Configure the HTTP request pipeline
 // 压缩中间件必须在任何写入响应体的中间件之前注册
-app.UseResponseCompression();
+app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/tokens") &&
+    !ctx.Request.Path.StartsWithSegments("/api/tokens"), branch => branch.UseResponseCompression());
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
     app.MapScalarApiReference();
-    app.UseWebAssemblyDebugging();
 }
 
-// Serve Blazor WASM static files
-app.UseBlazorFrameworkFiles();
-// 首屏体积优化：wwwroot 下的静态资源统一响应压缩（见 AddResponseCompression），
-// 这里再补上缓存策略——除 appsettings.json（运行时可能被挂载替换）外，其余资源允许缓存一天，
-// 省掉重复访问时的条件请求往返；ETag/Last-Modified 仍由静态文件中间件负责，资源更新后浏览器会立即拿到新版本。
-app.UseStaticFiles(new StaticFileOptions
+// Block legacy public configuration mounts from the WebAssembly deployment.
+app.Use(async (ctx, next) =>
 {
-    OnPrepareResponse = ctx =>
+    if (ctx.Request.Path.Value?.StartsWith("/appsettings", StringComparison.OrdinalIgnoreCase) == true)
     {
-        ctx.Context.Response.Headers.CacheControl = ctx.File.Name.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase)
-            ? "no-cache"
-            : "public,max-age=86400";
+        ctx.Response.StatusCode = 404;
+        return;
     }
+    await next();
+});
+app.UseStaticFiles();
+app.UseRouting();
+app.UseRequestLocalization(new RequestLocalizationOptions()
+    .SetDefaultCulture("zh-CN").AddSupportedCultures("zh-CN", "en-US").AddSupportedUICultures("zh-CN", "en-US"));
+app.Use(async (ctx, next) =>
+{
+    if (ctx.GetEndpoint()?.Metadata.GetMetadata<Website>() != null)
+        ctx.Response.Headers.CacheControl = "private, no-store";
+    await next();
 });
 
 // Ensure generated-images directory exists and serve it
@@ -374,6 +417,15 @@ if (imageStorageSettings != null)
 // 3. Bearer token authentication (for MCP endpoints only, excludes /api/*)
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseAntiforgery();
+
+// Endpoint authorization replaces Hangfire's localhost-only dashboard filter.
+app.MapHangfireDashboard("/hangfire", new DashboardOptions
+{
+    Authorization = [],
+    AppPath = "/dashboard",
+    DisplayStorageConnectionString = false
+}).WithMetadata(new Website()).RequireAuthorization("AdminPolicy");
 
 // Map MCP endpoints with route parameter for tool filtering
 // All endpoints end with /mcp to clearly identify them as Streamable HTTP endpoints
@@ -391,18 +443,12 @@ if (requireApiToken)
     mcpRootEndpoint.RequireAuthorization();
 }
 
-// Map Hangfire dashboard (only in development)
-if (app.Environment.IsDevelopment())
-{
-    app.MapHangfireDashboard("/hangfire");
-}
-
 // Health check endpoint
 app.MapGet("/health", () => Results.Ok(new
 {
     status = "healthy",
     timestamp = DateTime.UtcNow,
-    version = "1.0.0"
+    version = VersionHelpers.ApiDisplayVersion ?? "Unknown"
 }))
 .WithName("HealthCheck")
 .WithTags("Health")
@@ -430,7 +476,8 @@ if (app.Environment.IsDevelopment())
         return Results.Ok(new { token, name, expiresAt, message = "Store this token securely. It will not be shown again." });
     })
     .WithName("CreateToken")
-    .WithTags("Admin");
+    .WithTags("Admin")
+    .RequireAuthorization("AdminPolicy");
 
     // Device testing endpoints
     app.MapPost("/admin/device/send-message", async (
@@ -443,7 +490,8 @@ if (app.Environment.IsDevelopment())
         return Results.Ok(new { success = true, sentTo = userGroup, message = request.Message });
     })
     .WithName("SendMessageToUser")
-    .WithTags("Admin");
+    .WithTags("Admin")
+    .RequireAuthorization("AdminPolicy");
 
     app.MapPost("/admin/device/send-to-connection", async (
         SendToConnectionRequest request,
@@ -454,7 +502,8 @@ if (app.Environment.IsDevelopment())
         return Results.Ok(new { success = true, connectionId = request.ConnectionId, message = request.Message });
     })
     .WithName("SendMessageToConnection")
-    .WithTags("Admin");
+    .WithTags("Admin")
+    .RequireAuthorization("AdminPolicy");
 
     app.MapGet("/admin/device/connections", async (McpDbContext dbContext) =>
     {
@@ -479,15 +528,11 @@ if (app.Environment.IsDevelopment())
         return Results.Ok(connections);
     })
     .WithName("GetAllDeviceConnections")
-    .WithTags("Admin");
+    .WithTags("Admin")
+    .RequireAuthorization("AdminPolicy");
 }
 
-// Fallback to index.html for SPA routing
-// index.html 引用的是未加指纹的资源路径，且会随每次发布变化，因此禁止强缓存，保证升级后立即生效
-app.MapFallbackToFile("index.html", new StaticFileOptions
-{
-    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache"
-});
+Website.Map(app);
 
 app.Logger.LogInformation("Verdure MCP Server started");
 

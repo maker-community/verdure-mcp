@@ -1,34 +1,8 @@
 @page "/logout"
-@layout LandingLayout
-@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
-@inject NavigationManager Navigation
-@inject IStringLocalizer<SharedResources> L
-
-<PageTitle>@L["Logout_PageTitle"]</PageTitle>
-
-<div class="d-flex justify-center align-center" style="min-height: 70vh;">
-    <MudCard Elevation="4" Style="max-width: 400px; width: 100%;">
-        <MudCardContent Class="pa-8 text-center">
-            <MudIcon Icon="@Icons.Material.Filled.Logout" 
-                    Size="Size.Large" 
-                    Color="Color.Primary" 
-                    Style="font-size: 4rem; margin-bottom: 1rem;" />
-            <MudText Typo="Typo.h5" Class="mb-4" Style="font-weight: 600;">
-                @L["Logout_Title"]
-            </MudText>
-            <MudProgressCircular Color="Color.Primary" Size="Size.Large" Indeterminate="true" />
-            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-4">
-                @L["Logout_Message"]
-            </MudText>
-        </MudCardContent>
-    </MudCard>
-</div>
-
-@code {
-    protected override void OnInitialized()
-    {
-        // Use NavigateToLogout to properly handle OIDC logout
-        // This will correctly redirect to the authentication/logout endpoint with proper state management
-        Navigation.NavigateToLogout("authentication/logout");
-    }
-}
+@page "/authentication/logout"
+@attribute [Authorize]
+<h1>@T("退出登录","Sign out")</h1>
+<form method="post" action="/account/logout">
+    <AntiforgeryToken />
+    <button>@T("确认退出","Confirm sign out")</button>
+</form>

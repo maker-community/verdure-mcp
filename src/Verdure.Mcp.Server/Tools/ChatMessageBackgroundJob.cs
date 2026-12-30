@@ -15,6 +15,8 @@ public class ChatMessageBackgroundJob
     private readonly McpDbContext _dbContext;
     private readonly IAgentOrchestrationService _agentOrchestrationService;
     private readonly IDevicePushService _devicePushService;
+    private readonly IImageStorageService _storage;
+    private readonly ImageQuota _quota;
     private readonly IImageGenerationService _imageGenerationService;
     private readonly ILogger<ChatMessageBackgroundJob> _logger;
 
@@ -22,12 +24,16 @@ public class ChatMessageBackgroundJob
         McpDbContext dbContext,
         IAgentOrchestrationService agentOrchestrationService,
         IDevicePushService devicePushService,
+        IImageStorageService storage,
+        ImageQuota quota,
         IImageGenerationService imageGenerationService,
         ILogger<ChatMessageBackgroundJob> logger)
     {
         _dbContext = dbContext;
         _agentOrchestrationService = agentOrchestrationService;
         _devicePushService = devicePushService;
+        _storage = storage;
+        _quota = quota;
         _imageGenerationService = imageGenerationService;
         _logger = logger;
     }
@@ -35,10 +41,14 @@ public class ChatMessageBackgroundJob
     /// <summary>
     /// Process a chat message asynchronously
     /// </summary>
-    public async Task ProcessChatMessageAsync(
+    public Task ProcessChatMessageAsync(Guid chatRoomId, Guid messageId, string userId, CancellationToken cancellationToken)
+        => ProcessAccountMessageAsync(chatRoomId, messageId, userId, null, cancellationToken);
+
+    public async Task ProcessAccountMessageAsync(
         Guid chatRoomId,
         Guid messageId,
         string userId,
+        string? account,
         CancellationToken cancellationToken)
     {
         try
@@ -89,6 +99,7 @@ public class ChatMessageBackgroundJob
             var attachments = new List<object>();
             if (agentResponse.ToolCalls != null && agentResponse.ToolCalls.Count > 0)
             {
+                var imageIndex = 0;
                 foreach (var toolCall in agentResponse.ToolCalls)
                 {
                     _logger.LogInformation("Processing tool call: {ToolName}", toolCall.ToolName);
@@ -102,7 +113,7 @@ public class ChatMessageBackgroundJob
                                 if (!string.IsNullOrEmpty(prompt))
                                 {
                                     // Generate image and add to attachments
-                                    var imageUrl = await GenerateImageAsync(prompt, userId, cancellationToken);
+                                    var imageUrl = await GenerateImageAsync(prompt, account, $"chat:{messageId:D}:{imageIndex++}", cancellationToken);
                                     if (!string.IsNullOrEmpty(imageUrl))
                                     {
                                         attachments.Add(new { type = "image", url = imageUrl });
@@ -182,20 +193,21 @@ public class ChatMessageBackgroundJob
 
     private async Task<string?> GenerateImageAsync(
         string prompt,
-        string userId,
+        string? account,
+        string operation,
         CancellationToken cancellationToken)
     {
         try
         {
             _logger.LogInformation("Generating image for prompt: {Prompt}", prompt);
 
-            // Use the existing image generation service
-            var result = await _imageGenerationService.GenerateImageAsync(
-                prompt,
-                size: "1024x1024",
-                quality: "standard",
-                style: "vivid",
-                cancellationToken: cancellationToken);
+            if (!await _quota.ReserveAsync(account, operation, cancellationToken)) return null;
+            var result = await _quota.RunAsync(operation,
+                () => _imageGenerationService.GenerateImageAsync(
+                    prompt, "1024x1024", "standard", "vivid", cancellationToken), cancellationToken);
+            if (result is null) return null;
+            if (result.Success && result.PreferStoredUrl && !string.IsNullOrEmpty(result.ImageBase64))
+                return (await _storage.SaveImageAsync(result.ImageBase64, Guid.NewGuid(), cancellationToken)).PngUrl;
 
             if (result.Success && !string.IsNullOrEmpty(result.ImageUrl))
             {

@@ -1,0 +1,24 @@
+<aside class="sidebar">
+    <small>@L["Nav_Navigation"]</small>
+    <NavLink href="/" Match="NavLinkMatch.All"><Glyph Name="consolehome" />@T("首页","Home")</NavLink>
+    @if (SignedIn && Http.Request.Path != "/")
+    {
+        <NavLink href="/dashboard" class="@(Http.Request.Path.StartsWithSegments("/service") ? "active" : null)"><Glyph Name="tools" />@L["Nav_McpSquare"]</NavLink>
+    }
+    <NavLink href="/support"><Glyph Name="heart" />@L["Nav_SupportUs"]</NavLink>
+    @if (SignedIn)
+    {
+        <small>@L["Nav_PersonalCenter"]</small>
+        <NavLink href="/tokens"><Glyph Name="key" />@L["Nav_ApiKey"]</NavLink>
+        <NavLink href="/profile"><Glyph Name="user" />@L["Nav_PersonalInfo"]</NavLink>
+    }
+    @if (Admin)
+    {
+        <small>@L["Nav_Management"]</small>
+        <NavLink href="/admin/services" class="@(Http.Request.Path.StartsWithSegments("/admin/editor") ? "active" : null)"><Glyph Name="settings" />@L["Nav_McpServiceManagement"]</NavLink>
+        <NavLink href="/admin/users"><Glyph Name="user" />@L["Nav_UserManagement"]</NavLink>
+        <a href="/hangfire/"><Glyph Name="settings" />@T("后台任务","Background jobs") ↗</a>
+    }
+    <small>@L["Nav_ExternalLinks"]</small>
+    <a href="https://hub.verdure-hiro.cn/"><Glyph Name="globe" />@L["Nav_XiaozhiPlatform"] ↗</a>
+</aside>
